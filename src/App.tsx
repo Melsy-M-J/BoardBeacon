@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useContext, useEffect } from 'react';
-import { Game, GameId, DailyChallenge } from './types';
+import { Game, GameId, DailyChallenge, AIDifficulty } from './types';
 import GameLobby from './components/GameLobby';
 import TicTacToeGame from './games/tic-tac-toe/TicTacToeGame';
 import ConnectFourGame from './games/connect-four/ConnectFourGame';
@@ -38,6 +38,22 @@ const AppContent: React.FC = () => {
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
   const [selectedChallenge, setSelectedChallenge] = useState<DailyChallenge | null>(null);
   const [currentView, setCurrentView] = useState<View>('lobby');
+  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => {
+    try {
+      const saved = localStorage.getItem('boardbeacon_ai_difficulty');
+      if (saved && ['Easy', 'Medium', 'Hard', 'Impossible'].includes(saved)) {
+        return saved as AIDifficulty;
+      }
+    } catch {}
+    return 'Medium';
+  });
+
+  const handleSetAiDifficulty = (diff: AIDifficulty) => {
+    setAiDifficulty(diff);
+    try {
+      localStorage.setItem('boardbeacon_ai_difficulty', diff);
+    } catch {}
+  };
 
   const { user, isAuthModalOpen, deleteAccount } = useContext(AuthContext);
   const { playLobbyMusic, playGameMusic, stopMusic, userHasInteracted, setUserHasInteracted } =
@@ -202,6 +218,7 @@ const AppContent: React.FC = () => {
       return React.createElement(selectedGame.component, {
         onBackToLobby: handleBackToLobby,
         gameName: selectedGame.name,
+        difficulty: aiDifficulty,
       });
     }
 
@@ -230,6 +247,8 @@ const AppContent: React.FC = () => {
             games={GAMES}
             onSelectGame={handleSelectGame}
             onOpenChallenges={() => setCurrentView('challenges')}
+            aiDifficulty={aiDifficulty}
+            onSetAiDifficulty={handleSetAiDifficulty}
           />
         );
     }

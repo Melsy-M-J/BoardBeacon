@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useContext } from 'react';
-import { GameComponentProps } from '../../types';
+import { GameComponentProps, AIDifficulty } from '../../types';
 import { useMoveRecorder } from '../../hooks/useMoveRecorder';
 import BaseGameContainer from '../../components/base/BaseGameContainer';
 import { GameAudioContext } from '../../contexts/AudioContext';
@@ -48,14 +48,25 @@ interface LastMoveAnimation {
   crowned: boolean;
 }
 
-export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameName }) => {
+export const CheckersGame: React.FC<GameComponentProps> = ({
+  onBackToLobby,
+  gameName,
+  difficulty: initialDifficulty = 'Medium',
+}) => {
   const { playMoveSound, playWinSound, playLoseSound, soundEnabled, toggleSound } = useContext(GameAudioContext);
   const { recordMatchResult } = useContext(AuthContext);
 
   const [board, setBoard] = useState<CheckersBoard>(createInitialCheckersBoard);
   const [selectedSquare, setSelectedSquare] = useState<[number, number] | null>(null);
   const [isPlayerTurn, setIsPlayerTurn] = useState<boolean>(true); // Red = human turn
+  const [difficulty, setDifficulty] = useState<AIDifficulty>(initialDifficulty);
   const [lastMoveAnim, setLastMoveAnim] = useState<LastMoveAnimation | null>(null);
+
+  useEffect(() => {
+    if (initialDifficulty) {
+      setDifficulty(initialDifficulty);
+    }
+  }, [initialDifficulty]);
 
   const recorder = useMoveRecorder<CheckersBoard>({
     gameId: 'checkers',
@@ -73,6 +84,7 @@ export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, game
         result: result.winner === 'player1' ? 'win' : result.winner === 'ai' ? 'loss' : 'draw',
         turns: moves.length,
         durationSeconds: result.durationSeconds,
+        difficulty,
         moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
       });
     },
@@ -182,22 +194,164 @@ export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, game
     [getAllMovesForPlayer, recorder]
   );
 
+  // Helper simulation for checkers AI
+  const simulateCheckersMove = (b: CheckersBoard, move: MoveOption): CheckersBoard => {
+    const next = b.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    const piece = next[move.fromR][move.fromC]!;
+    next[move.fromR][move.fromC] = null;
+    let crowned = piece.isKing;
+    if (piece.player === 'black' && move.toR === 7) crowned = true;
+    if (piece.player === 'red' && move.toR === 0) crowned = true;
+    next[move.toR][move.toC] = { ...piece, isKing: crowned };
+    if (move.isJump && move.jumpedR !== undefined && move.jumpedC !== undefined) {
+      next[move.jumpedR][move.jumpedC] = null;
+    }
+    return next;
+  };
+
+  const evaluateCheckers = (b: CheckersBoard): number => {
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = b[r][c];
+        if (!p) continue;
+        if (p.player === 'black') {
+          score += p.isKing ? 250 : 100;
+          if (!p.isKing) score += r * 6;
+          if (r === 0) score += 20; // safety on home row
+          if (r >= 2 && r <= 5 && c >= 2 && c <= 5) score += 8;
+        } else {
+          score -= p.isKing ? 250 : 100;
+          if (!p.isKing) score -= (7 - r) * 6;
+          if (r === 7) score -= 20;
+          if (r >= 2 && r <= 5 && c >= 2 && c <= 5) score -= 8;
+        }
+      }
+    }
+    return score;
+  };
+
+  const minimaxCheckers = useCallback(
+    (
+      b: CheckersBoard,
+      depth: number,
+      isMaximizing: boolean,
+      alpha: number,
+      beta: number
+    ): number => {
+      if (depth === 0) {
+        return evaluateCheckers(b);
+      }
+
+      const moves = getAllMovesForPlayer(b, isMaximizing ? 'black' : 'red');
+      if (moves.length === 0) {
+        return isMaximizing ? -10000 : 10000;
+      }
+
+      if (isMaximizing) {
+        let maxEval = -Infinity;
+        for (const m of moves) {
+          const nextBoard = simulateCheckersMove(b, m);
+          const evalVal = minimaxCheckers(nextBoard, depth - 1, false, alpha, beta);
+          maxEval = Math.max(maxEval, evalVal);
+          alpha = Math.max(alpha, evalVal);
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const m of moves) {
+          const nextBoard = simulateCheckersMove(b, m);
+          const evalVal = minimaxCheckers(nextBoard, depth - 1, true, alpha, beta);
+          minEval = Math.min(minEval, evalVal);
+          beta = Math.min(beta, evalVal);
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
+    },
+    [getAllMovesForPlayer]
+  );
+
+  const chooseAiMove = useCallback(
+    (b: CheckersBoard, diff: AIDifficulty): MoveOption | null => {
+      const aiMoves = getAllMovesForPlayer(b, 'black');
+      if (aiMoves.length === 0) return null;
+
+      // Easy: Random choice with frequent blunders
+      if (diff === 'Easy') {
+        const jumps = aiMoves.filter((m) => m.isJump);
+        const pool = jumps.length > 0 ? jumps : aiMoves;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      // Medium: Greedy jumps + simple 1-ply board state evaluation with slight noise
+      if (diff === 'Medium') {
+        const jumps = aiMoves.filter((m) => m.isJump);
+        if (jumps.length > 0 && Math.random() < 0.8) {
+          return jumps[Math.floor(Math.random() * jumps.length)];
+        }
+        let bestMove = aiMoves[0];
+        let bestScore = -Infinity;
+        for (const m of aiMoves) {
+          const next = simulateCheckersMove(b, m);
+          const score = evaluateCheckers(next) + (Math.random() * 25 - 12);
+          if (score > bestScore) {
+            bestScore = score;
+            bestMove = m;
+          }
+        }
+        return bestMove;
+      }
+
+      // Hard: 2-ply Minimax lookahead with Alpha-Beta pruning
+      if (diff === 'Hard') {
+        let bestMove = aiMoves[0];
+        let bestScore = -Infinity;
+        for (const m of aiMoves) {
+          const next = simulateCheckersMove(b, m);
+          const score = minimaxCheckers(next, 2, false, -Infinity, Infinity);
+          if (score > bestScore) {
+            bestScore = score;
+            bestMove = m;
+          }
+        }
+        return bestMove;
+      }
+
+      // Impossible: 3-ply Minimax search (or 4-ply if piece count <= 10)
+      let totalPieces = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (b[r][c]) totalPieces++;
+        }
+      }
+      const searchDepth = totalPieces <= 10 ? 4 : 3;
+
+      let bestMove = aiMoves[0];
+      let bestScore = -Infinity;
+      for (const m of aiMoves) {
+        const next = simulateCheckersMove(b, m);
+        const score = minimaxCheckers(next, searchDepth - 1, false, -Infinity, Infinity);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMove = m;
+        }
+      }
+      return bestMove;
+    },
+    [getAllMovesForPlayer, minimaxCheckers]
+  );
+
   // AI turn execution
   useEffect(() => {
     if (!isPlayerTurn && !recorder.isGameOver && !recorder.isReviewMode) {
       const timer = setTimeout(() => {
-        const aiMoves = getAllMovesForPlayer(board, 'black');
-        if (aiMoves.length === 0) {
+        const chosen = chooseAiMove(board, difficulty);
+        if (!chosen) {
           checkGameOver(board);
           return;
         }
-
-        // Pick jump if available, otherwise random or highest rank move
-        const jumps = aiMoves.filter((m) => m.isJump);
-        const chosen =
-          jumps.length > 0
-            ? jumps[Math.floor(Math.random() * jumps.length)]
-            : aiMoves[Math.floor(Math.random() * aiMoves.length)];
 
         const newBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
         const movingPiece = newBoard[chosen.fromR][chosen.fromC]!;
@@ -231,13 +385,13 @@ export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, game
         const notation = `(${chosen.fromR},${chosen.fromC}) -> (${chosen.toR},${chosen.toC})${
           chosen.isJump ? ' [Jump]' : ''
         }`;
-        const desc = `AI moved piece from [${chosen.fromR},${chosen.fromC}] to [${chosen.toR},${chosen.toC}]${
+        const desc = `AI (${difficulty}) moved piece from [${chosen.fromR},${chosen.fromC}] to [${chosen.toR},${chosen.toC}]${
           chosen.isJump ? ' and captured your piece' : ''
         }`;
 
         recorder.recordMove({
           player: 'ai',
-          playerName: 'AI Opponent (Black)',
+          playerName: `AI Opponent (${difficulty})`,
           playerType: 'ai',
           notation,
           action: chosen.isJump ? 'Jump & Capture' : 'Move',
@@ -256,7 +410,7 @@ export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, game
 
       return () => clearTimeout(timer);
     }
-  }, [isPlayerTurn, board, recorder, getAllMovesForPlayer, checkGameOver, playMoveSound]);
+  }, [isPlayerTurn, board, difficulty, recorder, chooseAiMove, checkGameOver, playMoveSound]);
 
   // Handle player square clicks
   const validPlayerMoves = selectedSquare
@@ -361,7 +515,9 @@ export const CheckersGame: React.FC<GameComponentProps> = ({ onBackToLobby, game
       onRestartGame={handleRestart}
       soundEnabled={soundEnabled}
       onToggleSound={toggleSound}
-      statusMessage={isPlayerTurn ? 'Select a red piece to move' : 'AI is calculating move...'}
+      difficulty={difficulty}
+      onDifficultyChange={setDifficulty}
+      statusMessage={isPlayerTurn ? 'Select a red piece to move' : `AI (${difficulty}) is calculating move...`}
       isAiTurn={!isPlayerTurn && !recorder.isGameOver && !recorder.isReviewMode}
     >
       <div className="flex flex-col items-center gap-4 w-full max-w-lg">

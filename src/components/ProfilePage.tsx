@@ -2,9 +2,10 @@ import React, { useContext, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
-import { ArrowLeft, Trophy, Award, Flame, RotateCcw, Trash2, Edit2, Check, Sparkles, Star, Palette, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Trophy, Award, Flame, RotateCcw, Trash2, Edit2, Check, Sparkles, Star, Palette, CheckCircle2, Calendar, Gift } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
+import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
 
 interface ProfilePageProps {
   onBack: () => void;
@@ -18,6 +19,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
   const { theme, setTheme, availableThemes } = useContext(ThemeContext);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
+  const [achievementFilter, setAchievementFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
+
+  const achievementSummary = evaluateAllAchievements(user);
+  const filteredAchievements = achievementSummary.evaluations.filter((ev) => {
+    if (achievementFilter === 'unlocked') return ev.isUnlocked;
+    if (achievementFilter === 'locked') return !ev.isUnlocked;
+    return true;
+  });
+  const challengeBadgesUnlockedCount = ALL_BADGES.filter((b) =>
+    user.unlockedBadges?.some((u) => u.id === b.id)
+  ).length;
+
+  const loginStreak = user.loginStreak || 1;
+  const bestLoginStreak = user.bestLoginStreak || loginStreak;
+  const totalLoginDays = user.totalLoginDays || 1;
+  const todaysLoginBonus = user.lastLoginBonus?.pointsAwarded ?? getLoginBonusForStreak(loginStreak);
+  const nextLoginBonus = getLoginBonusForStreak(loginStreak + 1);
 
   const handleSelectTheme = (themeId: ThemeId) => {
     setTheme(themeId);
@@ -299,6 +317,170 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
         </div>
       </div>
 
+      {/* Achievement Tracker (Game Milestones) */}
+      <div
+        style={{
+          backgroundColor: 'var(--theme-surface-card, #0f172a)',
+          borderColor: 'var(--theme-border-hairline, #1e293b)',
+        }}
+        className="border rounded-3xl p-6 shadow-xl flex flex-col gap-4 transition-colors"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+              <Award className="w-4 h-4 text-cyan-400" />
+              <span>
+                Achievement Tracker ({achievementSummary.unlockedCount} / {achievementSummary.totalCount})
+              </span>
+            </h3>
+            <p className="text-xs opacity-70 mt-0.5">
+              Automatically unlocked from your match victories, streaks, and difficulty milestones.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800 self-start sm:self-auto">
+            {(['all', 'unlocked', 'locked'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setAchievementFilter(tab)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize transition-colors ${
+                  achievementFilter === tab
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab === 'locked' ? 'In Progress' : tab}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Overall Achievement Completion Progress Bar */}
+        <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5">
+          <div className="flex items-center justify-between text-xs mb-1.5">
+            <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Overall Mastery Progress</span>
+            </span>
+            <span className="font-mono font-bold text-cyan-400">
+              {achievementSummary.overallPercentage}%
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 transition-all duration-500"
+              style={{ width: `${achievementSummary.overallPercentage}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Daily Login Streak & Bonus Points Tracker */}
+        <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 flex-shrink-0">
+                <Calendar className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-white uppercase tracking-wider">
+                    Daily Login Streak
+                  </span>
+                  <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    {loginStreak} {loginStreak === 1 ? 'Day' : 'Days'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Visit daily to grow your streak · Best: <span className="text-slate-200 font-semibold">{bestLoginStreak}d</span> · Total visits: <span className="text-slate-200 font-semibold">{totalLoginDays}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <div className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                <Gift className="w-3.5 h-3.5" />
+                <span>+{todaysLoginBonus} XP Claimed Today</span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono hidden md:inline">
+                Next: +{nextLoginBonus} XP
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+            {LOGIN_STREAK_BONUSES.map((bonus, idx) => {
+              const dayNum = idx + 1;
+              const isCompleted = loginStreak >= dayNum;
+              const isCurrentDay =
+                loginStreak >= LOGIN_STREAK_BONUSES.length
+                  ? dayNum === LOGIN_STREAK_BONUSES.length
+                  : loginStreak === dayNum;
+              return (
+                <div
+                  key={dayNum}
+                  className={`rounded-xl p-2 border text-center flex flex-col items-center justify-center gap-0.5 transition-all ${
+                    isCurrentDay
+                      ? 'bg-amber-500/20 border-amber-400/60 shadow-md shadow-amber-500/10'
+                      : isCompleted
+                      ? 'bg-emerald-500/15 border-emerald-500/40'
+                      : 'bg-slate-900/70 border-slate-800/80 opacity-65'
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                    {dayNum === 7 ? 'Day 7+' : `Day ${dayNum}`}
+                  </span>
+                  <span
+                    className={`text-xs font-extrabold font-mono ${
+                      isCurrentDay
+                        ? 'text-amber-300'
+                        : isCompleted
+                        ? 'text-emerald-300'
+                        : 'text-slate-300'
+                    }`}
+                  >
+                    +{bonus}
+                  </span>
+                  <span className="text-[9px] font-semibold">
+                    {isCurrentDay ? (
+                      <span className="text-amber-300">Today</span>
+                    ) : isCompleted ? (
+                      <span className="text-emerald-400">Claimed</span>
+                    ) : (
+                      <span className="text-slate-500">XP</span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {filteredAchievements.map((ev) => (
+            <Badge
+              key={ev.achievement.id}
+              badge={ev.badge}
+              isUnlocked={ev.isUnlocked}
+              size="md"
+              progress={{
+                current: ev.current,
+                max: ev.max,
+                percentage: ev.percentage,
+                label: ev.achievement.conditionText,
+              }}
+            />
+          ))}
+        </div>
+
+        {filteredAchievements.length === 0 && (
+          <div className="text-center py-6 text-slate-500 text-xs">
+            {achievementFilter === 'unlocked'
+              ? 'No achievements unlocked yet. Play and win a match to earn First Win!'
+              : 'All achievements unlocked!'}
+          </div>
+        )}
+      </div>
+
       {/* Badges Collection Showcase */}
       <div
         style={{
@@ -310,7 +492,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
-            <span>Unlocked Badges ({user.unlockedBadges?.length || 0} / {ALL_BADGES.length})</span>
+            <span>Daily Challenge Badges ({challengeBadgesUnlockedCount} / {ALL_BADGES.length})</span>
           </h3>
           <span className="text-xs opacity-60">Earned through Daily Challenges</span>
         </div>

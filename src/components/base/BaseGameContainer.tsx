@@ -15,10 +15,17 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Shield,
+  Flame,
+  Zap,
+  HelpCircle,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MoveRecorderControls } from '../../types/recorder';
+import { AIDifficulty, GameId } from '../../types';
 import MoveReviewPanel from './MoveReviewPanel';
+import { GAME_GUIDES } from '../../data/gameGuides';
+import QuickStartGuideModal from '../QuickStartGuideModal';
 
 interface BaseGameContainerProps {
   gameName: string;
@@ -30,6 +37,7 @@ interface BaseGameContainerProps {
   onToggleSound?: () => void;
   statusMessage?: string;
   isAiTurn?: boolean;
+  difficulty?: AIDifficulty;
   children: React.ReactNode;
 }
 
@@ -43,13 +51,17 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
   onToggleSound,
   statusMessage,
   isAiTurn = false,
+  difficulty,
   children,
 }) => {
   const [showFinishedModal, setShowFinishedModal] = useState(false);
   const [copiedLog, setCopiedLog] = useState(false);
   const [showLiveMoveTicker, setShowLiveMoveTicker] = useState(true);
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [isFirstTimeGuide, setIsFirstTimeGuide] = useState(false);
 
   const {
+    gameId,
     moves,
     isGameOver,
     gameResult,
@@ -59,6 +71,40 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
     exitReview,
     copyTranscriptToClipboard,
   } = recorder;
+
+  const gameGuide = gameId ? GAME_GUIDES[gameId as GameId] : undefined;
+
+  useEffect(() => {
+    if (!gameGuide) return;
+    try {
+      const raw = localStorage.getItem('boardbeacon_seen_guides');
+      const seen: string[] = raw ? JSON.parse(raw) : [];
+      if (!seen.includes(gameGuide.gameId)) {
+        setIsFirstTimeGuide(true);
+        setShowGuideModal(true);
+      }
+    } catch {}
+  }, [gameGuide?.gameId]);
+
+  const handleCloseGuide = () => {
+    setShowGuideModal(false);
+    if (!gameGuide) return;
+    try {
+      const raw = localStorage.getItem('boardbeacon_seen_guides');
+      const seen: string[] = raw ? JSON.parse(raw) : [];
+      if (!seen.includes(gameGuide.gameId)) {
+        localStorage.setItem(
+          'boardbeacon_seen_guides',
+          JSON.stringify([...seen, gameGuide.gameId])
+        );
+      }
+    } catch {}
+  };
+
+  const handleOpenGuideManually = () => {
+    setIsFirstTimeGuide(false);
+    setShowGuideModal(true);
+  };
 
   // Trigger celebration and finish modal when game ends
   useEffect(() => {
@@ -115,13 +161,32 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
           </button>
 
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">
                 {gameName}
               </h1>
               <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
                 {gameCategory}
               </span>
+              {difficulty && (
+                <span
+                  className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border flex items-center gap-1 ${
+                    difficulty === 'Easy'
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                      : difficulty === 'Medium'
+                      ? 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40'
+                      : difficulty === 'Hard'
+                      ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+                      : 'bg-rose-500/25 text-rose-300 border-rose-500/60 shadow-sm shadow-rose-500/30 ring-1 ring-rose-400/50'
+                  }`}
+                >
+                  {difficulty === 'Easy' && <Sparkles className="w-2.5 h-2.5" />}
+                  {difficulty === 'Medium' && <Shield className="w-2.5 h-2.5" />}
+                  {difficulty === 'Hard' && <Flame className="w-2.5 h-2.5" />}
+                  {difficulty === 'Impossible' && <Zap className="w-2.5 h-2.5 text-rose-400 animate-pulse" />}
+                  <span>AI: {difficulty}</span>
+                </span>
+              )}
             </div>
             {/* Dynamic Status / Turn message */}
             <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
@@ -167,6 +232,18 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
               <span className="ml-1 text-[11px] px-1.5 py-0.2 rounded-full bg-slate-900/70 border border-slate-700">
                 {moves.length}
               </span>
+            </button>
+          )}
+
+          {/* Quick Start Guide Button */}
+          {gameGuide && (
+            <button
+              onClick={handleOpenGuideManually}
+              className="px-2.5 py-2 rounded-xl bg-slate-800 text-cyan-300 hover:text-white hover:bg-slate-700 border border-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              title={`Quick Start Guide for ${gameGuide.title}`}
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span className="hidden sm:inline">Guide</span>
             </button>
           )}
 
@@ -363,6 +440,15 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Quick Start Guide Modal (Auto-shown on first play & via Guide button) */}
+      {showGuideModal && gameGuide && (
+        <QuickStartGuideModal
+          guide={gameGuide}
+          isFirstTime={isFirstTimeGuide}
+          onClose={handleCloseGuide}
+        />
       )}
     </div>
   );

@@ -16,9 +16,12 @@ export type GameId =
   | 'snake-and-ladder'
   | 'mahjong';
 
+export type AIDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Impossible';
+
 export interface GameComponentProps {
   onBackToLobby: () => void;
   gameName: string;
+  difficulty?: AIDifficulty;
 }
 
 export interface Game {
@@ -51,6 +54,15 @@ export interface UserProfile {
   points: number;
   dailyStreak: number;
   lastChallengeDate?: string;
+  loginStreak?: number;
+  bestLoginStreak?: number;
+  lastLoginDate?: string;
+  totalLoginDays?: number;
+  lastLoginBonus?: {
+    date: string;
+    pointsAwarded: number;
+    streakDay: number;
+  };
   completedChallengeIds: string[];
   unlockedBadges: Badge[];
   stats: Record<GameId, UserStats>;
@@ -63,6 +75,7 @@ export interface UserProfile {
     result: 'win' | 'loss' | 'draw';
     turns: number;
     durationSeconds: number;
+    difficulty?: AIDifficulty;
     moveHistorySummary?: string[];
   }>;
 }

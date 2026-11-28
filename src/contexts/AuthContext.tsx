@@ -1,6 +1,46 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
-import { UserProfile, GameId, UserStats, DailyChallenge, Badge, ThemeId } from '../types';
+import { UserProfile, GameId, UserStats, DailyChallenge, Badge, ThemeId, AIDifficulty } from '../types';
 import { ALL_BADGES, getTodayDateString } from '../services/challengeService';
+import { evaluateAllAchievements, getLoginBonusForStreak } from '../services/achievementService';
+
+function getYesterdayDateString(): string {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  return `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+}
+
+function applyDailyLoginCheck(profile: UserProfile): UserProfile {
+  const today = getTodayDateString();
+  if (profile.lastLoginDate === today) {
+    return profile;
+  }
+
+  const yesterday = getYesterdayDateString();
+  const isConsecutive = profile.lastLoginDate === yesterday;
+  const nextStreak = isConsecutive ? (profile.loginStreak || 0) + 1 : 1;
+  const bonusAwarded = getLoginBonusForStreak(nextStreak);
+
+  const updated: UserProfile = {
+    ...profile,
+    points: (profile.points || 0) + bonusAwarded,
+    loginStreak: nextStreak,
+    bestLoginStreak: Math.max(profile.bestLoginStreak || 1, nextStreak),
+    lastLoginDate: today,
+    totalLoginDays: (profile.totalLoginDays || 0) + 1,
+    lastLoginBonus: {
+      date: today,
+      pointsAwarded: bonusAwarded,
+      streakDay: nextStreak,
+    },
+  };
+
+  const { newBadgesToUnlock } = evaluateAllAchievements(updated);
+  if (newBadgesToUnlock.length > 0) {
+    updated.unlockedBadges = [...(updated.unlockedBadges || []), ...newBadgesToUnlock];
+  }
+
+  return updated;
+}
 
 interface AuthContextType {
   user: UserProfile;
@@ -17,6 +57,7 @@ interface AuthContextType {
     result: 'win' | 'loss' | 'draw';
     turns: number;
     durationSeconds: number;
+    difficulty?: AIDifficulty;
     moveHistorySummary?: string[];
   }) => void;
   completeDailyChallenge: (challenge: DailyChallenge) => {
@@ -42,6 +83,9 @@ const initialProfile: UserProfile = {
   soundEnabled: true,
   points: 120, // Starting bonus points
   dailyStreak: 1,
+  loginStreak: 0,
+  bestLoginStreak: 0,
+  totalLoginDays: 0,
   completedChallengeIds: [],
   unlockedBadges: [
     { ...ALL_BADGES[0], unlockedAt: Date.now() - 86400000 }, // initial badge preview
@@ -80,17 +124,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const saved = localStorage.getItem('boardbeacon_user');
       if (saved) {
         const parsed = JSON.parse(saved);
-        return {
+        const loadedUser: UserProfile = {
           ...initialProfile,
           ...parsed,
           points: parsed.points !== undefined ? parsed.points : initialProfile.points,
           dailyStreak: parsed.dailyStreak !== undefined ? parsed.dailyStreak : initialProfile.dailyStreak,
+          loginStreak: parsed.loginStreak !== undefined ? parsed.loginStreak : 0,
+          bestLoginStreak: parsed.bestLoginStreak !== undefined ? parsed.bestLoginStreak : 0,
+          totalLoginDays: parsed.totalLoginDays !== undefined ? parsed.totalLoginDays : 0,
           completedChallengeIds: parsed.completedChallengeIds || [],
           unlockedBadges: parsed.unlockedBadges || initialProfile.unlockedBadges,
         };
+        const withLogin = applyDailyLoginCheck(loadedUser);
+        const { newBadgesToUnlock } = evaluateAllAchievements(withLogin);
+        if (newBadgesToUnlock.length > 0) {
+          withLogin.unlockedBadges = [...withLogin.unlockedBadges, ...newBadgesToUnlock];
+        }
+        return withLogin;
       }
     } catch {}
-    return initialProfile;
+    return applyDailyLoginCheck({ ...initialProfile });
   });
 
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
@@ -100,6 +153,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('boardbeacon_user', JSON.stringify(user));
     } catch {}
   }, [user]);
+
+  useEffect(() => {
+    const checkDayRollover = () => {
+      setUser((prev) => {
+        const checked = applyDailyLoginCheck(prev);
+        return checked === prev ? prev : checked;
+      });
+    };
+    window.addEventListener('focus', checkDayRollover);
+    return () => window.removeEventListener('focus', checkDayRollover);
+  }, []);
 
   const updateUsername = useCallback((username: string) => {
     setUser((prev) => ({ ...prev, username }));
@@ -121,8 +185,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.removeItem('boardbeacon_user');
       localStorage.removeItem('boardbeacon_matches');
+      localStorage.removeItem('boardbeacon_seen_guides');
     } catch {}
-    setUser({ ...initialProfile, id: `player_${Date.now()}` });
+    setUser(applyDailyLoginCheck({ ...initialProfile, id: `player_${Date.now()}` }));
   }, []);
 
   const recordMatchResult = useCallback(
@@ -132,6 +197,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       result,
       turns,
       durationSeconds,
+      difficulty,
       moveHistorySummary,
     }: {
       gameId: GameId;
@@ -139,6 +205,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       result: 'win' | 'loss' | 'draw';
       turns: number;
       durationSeconds: number;
+      difficulty?: AIDifficulty;
       moveHistorySummary?: string[];
     }) => {
       setUser((prev) => {
@@ -179,10 +246,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           result,
           turns,
           durationSeconds,
+          difficulty,
           moveHistorySummary,
         };
 
-        return {
+        const updatedUser: UserProfile = {
           ...prev,
           globalStats: newGlobalStats,
           stats: {
@@ -191,6 +259,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           },
           recentGames: [newRecentGame, ...prev.recentGames.slice(0, 19)],
         };
+
+        const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
+        if (newBadgesToUnlock.length > 0) {
+          updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
+        }
+
+        return updatedUser;
       });
     },
     []

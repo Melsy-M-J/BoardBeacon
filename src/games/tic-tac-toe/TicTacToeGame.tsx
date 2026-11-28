@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useContext } from 'react';
-import { GameComponentProps } from '../../types';
+import { GameComponentProps, AIDifficulty } from '../../types';
 import { useMoveRecorder } from '../../hooks/useMoveRecorder';
 import BaseGameContainer from '../../components/base/BaseGameContainer';
 import { GameAudioContext } from '../../contexts/AudioContext';
@@ -18,7 +18,11 @@ const WINNING_COMBOS = [
   [2, 4, 6],
 ];
 
-export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameName }) => {
+export const TicTacToeGame: React.FC<GameComponentProps> = ({
+  onBackToLobby,
+  gameName,
+  difficulty: initialDifficulty = 'Medium',
+}) => {
   const { playMoveSound, playWinSound, playLoseSound, soundEnabled, toggleSound } = useContext(GameAudioContext);
   const { recordMatchResult } = useContext(AuthContext);
 
@@ -27,9 +31,16 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
   // Live board state
   const [board, setBoard] = useState<BoardState>(initialBoard);
   const [isPlayerTurn, setIsPlayerTurn] = useState<boolean>(true); // Player = 'X', AI = 'O'
-  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [difficulty, setDifficulty] = useState<AIDifficulty>(initialDifficulty);
   const [lastMoveIndex, setLastMoveIndex] = useState<number | null>(null);
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
+
+  // Sync initialDifficulty if lobby changes
+  useEffect(() => {
+    if (initialDifficulty) {
+      setDifficulty(initialDifficulty);
+    }
+  }, [initialDifficulty]);
 
   // Move recorder base hook
   const recorder = useMoveRecorder<BoardState>({
@@ -48,6 +59,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
         result: result.winner === 'player1' ? 'win' : result.winner === 'ai' ? 'loss' : 'draw',
         turns: moves.length,
         durationSeconds: result.durationSeconds,
+        difficulty,
         moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
       });
     },
@@ -63,6 +75,36 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
       return { winner: 'draw', line: null };
     }
     return { winner: null, line: null };
+  };
+
+  // Minimax evaluation for Impossible mode (mathematically unbeatable)
+  const minimax = (b: BoardState, depth: number, isMax: boolean): number => {
+    const { winner } = checkWinner(b);
+    if (winner === 'O') return 10 - depth;
+    if (winner === 'X') return depth - 10;
+    if (winner === 'draw') return 0;
+
+    if (isMax) {
+      let best = -Infinity;
+      for (let i = 0; i < 9; i++) {
+        if (b[i] === null) {
+          b[i] = 'O';
+          best = Math.max(best, minimax(b, depth + 1, false));
+          b[i] = null;
+        }
+      }
+      return best;
+    } else {
+      let best = Infinity;
+      for (let i = 0; i < 9; i++) {
+        if (b[i] === null) {
+          b[i] = 'X';
+          best = Math.min(best, minimax(b, depth + 1, true));
+          b[i] = null;
+        }
+      }
+      return best;
+    }
   };
 
   // Convert index to readable coordinate notation (e.g. "Row 1, Col 2")
@@ -84,7 +126,7 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
     return `Placed ${playerSymbol} in ${posName} at Row ${row}, Column ${col}`;
   };
 
-  // AI Move calculation
+  // AI Move calculation parameterized by difficulty
   const getAiMove = useCallback(
     (currentBoard: BoardState): number => {
       const available = currentBoard
@@ -93,28 +135,57 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
 
       if (available.length === 0) return -1;
 
-      // Check if AI can win immediately
+      // 1. IMPOSSIBLE DIFFICULTY: Full Minimax Depth Optimization
+      if (difficulty === 'Impossible') {
+        let bestVal = -Infinity;
+        let bestMove = available[0];
+        for (const idx of available) {
+          const copy = [...currentBoard];
+          copy[idx] = 'O';
+          const moveVal = minimax(copy, 0, false);
+          if (moveVal > bestVal) {
+            bestVal = moveVal;
+            bestMove = idx;
+          }
+        }
+        return bestMove;
+      }
+
+      // 2. EASY DIFFICULTY: 75% random, only 25% check
+      if (difficulty === 'Easy') {
+        if (Math.random() < 0.75) {
+          return available[Math.floor(Math.random() * available.length)];
+        }
+      }
+
+      // 3. Check if AI can win immediately (Medium & Hard & Easy 25%)
       for (const idx of available) {
         const copy = [...currentBoard];
         copy[idx] = 'O';
         if (checkWinner(copy).winner === 'O') return idx;
       }
 
-      // Check if AI must block human win
+      // 4. Check if AI must block human win
       for (const idx of available) {
         const copy = [...currentBoard];
         copy[idx] = 'X';
         if (checkWinner(copy).winner === 'X') return idx;
       }
 
-      if (difficulty === 'hard') {
+      // 5. HARD DIFFICULTY: Strategic positioning (Center, Corners, Fork blocking)
+      if (difficulty === 'Hard') {
         // Take center if available
         if (currentBoard[4] === null) return 4;
-        // Take corners
+        // Take opposite corners if player took one
         const corners = [0, 2, 6, 8].filter((c) => currentBoard[c] === null);
         if (corners.length > 0) {
           return corners[Math.floor(Math.random() * corners.length)];
         }
+      }
+
+      // 6. MEDIUM / Fallback: Prefer center with 50% probability
+      if (currentBoard[4] === null && Math.random() < 0.5) {
+        return 4;
       }
 
       // Random available
@@ -250,30 +321,11 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
       onRestartGame={handleRestart}
       soundEnabled={soundEnabled}
       onToggleSound={toggleSound}
-      statusMessage={isPlayerTurn ? 'Your turn (X)' : 'AI turn (O)'}
+      difficulty={difficulty}
+      statusMessage={isPlayerTurn ? 'Your turn (X)' : `AI is thinking (${difficulty})...`}
       isAiTurn={!isPlayerTurn && !recorder.isGameOver && !recorder.isReviewMode}
     >
       <div className="flex flex-col items-center gap-6 w-full max-w-md">
-        {/* Difficulty Toggle (when not in review) */}
-        {!recorder.isReviewMode && !recorder.isGameOver && (
-          <div className="flex items-center gap-2 bg-slate-900/60 p-1 rounded-xl border border-slate-800 text-xs">
-            <span className="text-slate-400 px-2 font-medium">Difficulty:</span>
-            {(['easy', 'medium', 'hard'] as const).map((diff) => (
-              <button
-                key={diff}
-                onClick={() => setDifficulty(diff)}
-                className={`px-3 py-1 rounded-lg capitalize transition-colors ${
-                  difficulty === diff
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {diff}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* 3x3 Board: Guaranteed Strict Square Size with Identical Square Cells */}
         <div
           style={{
@@ -315,11 +367,6 @@ export const TicTacToeGame: React.FC<GameComponentProps> = ({ onBackToLobby, gam
                       : 'cursor-default'
                   }`}
                 >
-                  {/* Coordinate micro-tag in corner for review analysis */}
-                  <span className="absolute top-1.5 left-2 text-[9px] font-mono opacity-50 z-10 pointer-events-none">
-                    {getCoordNotation(idx)}
-                  </span>
-
                   {cellValue === 'X' && (
                     <span
                       style={{ color: 'var(--theme-piece-player, #06b6d4)' }}

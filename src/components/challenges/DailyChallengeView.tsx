@@ -72,6 +72,36 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   // Checkers puzzle state
   const [checkersStep, setCheckersStep] = useState<number>(0);
 
+  // Synchronize board and puzzle state whenever challenge or puzzleData changes
+  useEffect(() => {
+    setIsSuccess(false);
+    setFeedbackMsg(null);
+    setSelectedChessSquare(null);
+    setLegalChessMoves([]);
+
+    if (challenge.puzzleType === 'chess_mate' && challenge.puzzleData?.fen) {
+      try {
+        setChessInstance(new Chess(challenge.puzzleData.fen));
+      } catch {
+        setChessInstance(new Chess());
+      }
+    } else {
+      setChessInstance(new Chess());
+    }
+
+    if (challenge.puzzleType === 'ttt_fork' && challenge.puzzleData?.initialBoard) {
+      setTttBoard([...challenge.puzzleData.initialBoard]);
+    } else {
+      setTttBoard(Array(9).fill(null));
+    }
+
+    if (challenge.puzzleType === 'c4_drop' && challenge.puzzleData?.board) {
+      setC4Board(challenge.puzzleData.board.map((row: any[]) => [...row]));
+    } else {
+      setC4Board(Array.from({ length: 6 }, () => Array(7).fill(null)));
+    }
+  }, [challenge.id, challenge.puzzleData?.fen]);
+
   // Move recorder base hook
   const recorder = useMoveRecorder<any>({
     gameId: challenge.gameId,
@@ -152,9 +182,15 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
         if (isMate || matchesTarget) {
           handleChallengeSuccess(moveResult.san, `Delivered Checkmate with ${moveResult.san}!`);
         } else {
-          setFeedbackMsg(
-            `Good try (${moveResult.san}), but that did not achieve checkmate in 1 move. Reset position to try again!`
-          );
+          if (copy.inCheck()) {
+            setFeedbackMsg(
+              `${moveResult.san} delivers check, but the king can still escape! Follow the hint to find the move delivering checkmate in 1.`
+            );
+          } else {
+            setFeedbackMsg(
+              `${moveResult.san} does not deliver checkmate. Follow the hint to find the decisive winning move!`
+            );
+          }
           playLoseSound();
         }
       }
@@ -182,16 +218,52 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
         `Placed X at R${row}C${col} creating two simultaneous winning lines!`
       );
     } else {
-      setFeedbackMsg('That cell does not create a dual fork. AI can easily block. Try again!');
+      setFeedbackMsg(
+        'That square does not create two simultaneous winning threats. Try one of the corners suggested in the hint!'
+      );
       playLoseSound();
     }
   };
 
   // 3. Connect Four Drop Handler
+  const checkConnectFourWin = (board: (string | null)[][], row: number, col: number, player: string): boolean => {
+    const directions = [
+      [0, 1],   // horizontal
+      [1, 0],   // vertical
+      [1, 1],   // diagonal down-right
+      [1, -1],  // diagonal down-left
+    ];
+    for (const [dr, dc] of directions) {
+      let count = 1;
+      for (let step = 1; step < 4; step++) {
+        const r = row + dr * step;
+        const c = col + dc * step;
+        if (r >= 0 && r < 6 && c >= 0 && c < 7 && board[r][c] === player) {
+          count++;
+        } else {
+          break;
+        }
+      }
+      for (let step = 1; step < 4; step++) {
+        const r = row - dr * step;
+        const c = col - dc * step;
+        if (r >= 0 && r < 6 && c >= 0 && c < 7 && board[r][c] === player) {
+          count++;
+        } else {
+          break;
+        }
+      }
+      if (count >= 4) return true;
+    }
+    return false;
+  };
+
   const handleC4ColClick = (col: number) => {
     if (recorder.isReviewMode || isSuccess) return;
 
-    const winCol = challenge.puzzleData?.winningCol ?? 2;
+    const winCols: number[] = challenge.puzzleData?.winningCols ||
+      (challenge.puzzleData?.winningCol !== undefined ? [challenge.puzzleData.winningCol] : [2, 6]);
+
     // Find lowest empty
     let targetRow = -1;
     for (let r = 5; r >= 0; r--) {
@@ -207,10 +279,15 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     setC4Board(newBoard);
     playMoveSound('place');
 
-    if (col === winCol) {
+    const connectsFour = checkConnectFourWin(newBoard, targetRow, col, 'Y');
+    const isWin = connectsFour || winCols.includes(col);
+
+    if (isWin) {
       handleChallengeSuccess(`Drop Col ${col + 1}`, `Dropped Yellow disc into Column ${col + 1} to align 4-in-a-row!`);
     } else {
-      setFeedbackMsg(`Column ${col + 1} did not create the 4-in-a-row connection. Reset to try again!`);
+      setFeedbackMsg(
+        `Column ${col + 1} did not create a 4-in-a-row connection. Check the hint for the winning columns!`
+      );
       playLoseSound();
     }
   };

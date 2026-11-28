@@ -51,6 +51,7 @@ export type PlaybackSpeed = 0.5 | 1 | 1.5 | 2;
 
 export interface MoveRecorderControls<TBoardState = any> {
   // State
+  gameId?: string;
   moves: MoveRecord<TBoardState>[];
   initialBoard: TBoardState;
   currentStepIndex: number; // -1 for initial board, 0..moves.length-1

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useContext } from 'react';
 import { Chess } from 'chess.js';
-import { GameComponentProps } from '../../types';
+import { GameComponentProps, AIDifficulty } from '../../types';
 import { useMoveRecorder } from '../../hooks/useMoveRecorder';
 import BaseGameContainer from '../../components/base/BaseGameContainer';
 import { GameAudioContext } from '../../contexts/AudioContext';
@@ -38,7 +38,125 @@ interface ChessSnapshot {
   isDraw: boolean;
 }
 
-export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameName }) => {
+const PIECE_WEIGHTS: Record<string, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 20000,
+};
+
+const CENTER_SQUARES = new Set(['d4', 'd5', 'e4', 'e5', 'c4', 'c5', 'f4', 'f5']);
+const EXTENDED_CENTER = new Set(['c3', 'c6', 'd3', 'd6', 'e3', 'e6', 'f3', 'f6']);
+
+function evaluateChessBoard(chessInstance: Chess): number {
+  if (chessInstance.isCheckmate()) {
+    return chessInstance.turn() === 'w' ? 100000 : -100000;
+  }
+  if (chessInstance.isDraw()) {
+    return 0;
+  }
+
+  let score = 0;
+  const board = chessInstance.board();
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (!piece) continue;
+
+      const file = String.fromCharCode(97 + c);
+      const rank = (8 - r).toString();
+      const sq = `${file}${rank}`;
+
+      let pieceVal = PIECE_WEIGHTS[piece.type] || 0;
+      let posVal = 0;
+
+      if (CENTER_SQUARES.has(sq)) {
+        posVal += 20;
+      } else if (EXTENDED_CENTER.has(sq)) {
+        posVal += 10;
+      }
+
+      if (piece.type === 'p') {
+        if (piece.color === 'b') {
+          posVal += (r - 1) * 8;
+        } else {
+          posVal += (6 - r) * 8;
+        }
+      }
+
+      if (piece.type === 'n') {
+        if (c === 0 || c === 7 || r === 0 || r === 7) {
+          posVal -= 15;
+        }
+      }
+
+      const totalVal = pieceVal + posVal;
+      if (piece.color === 'b') {
+        score += totalVal;
+      } else {
+        score -= totalVal;
+      }
+    }
+  }
+
+  if (chessInstance.inCheck()) {
+    score += chessInstance.turn() === 'w' ? 35 : -35;
+  }
+
+  return score;
+}
+
+function minimaxChess(
+  chessInstance: Chess,
+  depth: number,
+  isMaximizing: boolean,
+  alpha: number,
+  beta: number
+): number {
+  if (depth === 0 || chessInstance.isGameOver()) {
+    return evaluateChessBoard(chessInstance);
+  }
+
+  const moves = chessInstance.moves({ verbose: true });
+  moves.sort((a, b) => {
+    const scoreA = (a.captured ? 10 : 0) + (a.promotion ? 8 : 0);
+    const scoreB = (b.captured ? 10 : 0) + (b.promotion ? 8 : 0);
+    return scoreB - scoreA;
+  });
+
+  if (isMaximizing) {
+    let maxEval = -Infinity;
+    for (const m of moves) {
+      chessInstance.move(m);
+      const evalVal = minimaxChess(chessInstance, depth - 1, false, alpha, beta);
+      chessInstance.undo();
+      maxEval = Math.max(maxEval, evalVal);
+      alpha = Math.max(alpha, evalVal);
+      if (beta <= alpha) break;
+    }
+    return maxEval;
+  } else {
+    let minEval = Infinity;
+    for (const m of moves) {
+      chessInstance.move(m);
+      const evalVal = minimaxChess(chessInstance, depth - 1, true, alpha, beta);
+      chessInstance.undo();
+      minEval = Math.min(minEval, evalVal);
+      beta = Math.min(beta, evalVal);
+      if (beta <= alpha) break;
+    }
+    return minEval;
+  }
+}
+
+export const ChessGame: React.FC<GameComponentProps> = ({
+  onBackToLobby,
+  gameName,
+  difficulty: initialDifficulty = 'Medium',
+}) => {
   const { playMoveSound, playWinSound, playLoseSound, soundEnabled, toggleSound } = useContext(GameAudioContext);
   const { recordMatchResult } = useContext(AuthContext);
 
@@ -46,7 +164,14 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
   const [isPlayerTurn, setIsPlayerTurn] = useState<boolean>(true); // White = Human, Black = AI
+  const [difficulty, setDifficulty] = useState<AIDifficulty>(initialDifficulty);
   const [lastMoveAnim, setLastMoveAnim] = useState<{ from: string; to: string } | null>(null);
+
+  useEffect(() => {
+    if (initialDifficulty) {
+      setDifficulty(initialDifficulty);
+    }
+  }, [initialDifficulty]);
 
   const initialSnapshot: ChessSnapshot = {
     fen: new Chess().fen(),
@@ -71,62 +196,104 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
         result: result.winner === 'player1' ? 'win' : result.winner === 'ai' ? 'loss' : 'draw',
         turns: moves.length,
         durationSeconds: result.durationSeconds,
+        difficulty,
         moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
       });
     },
   });
 
-  // Evaluate simple piece value for AI decision
-  const pieceValues: Record<string, number> = {
-    p: 1,
-    n: 3,
-    b: 3.2,
-    r: 5,
-    q: 9,
-    k: 100,
-  };
-
-  // AI Move calculation
-  const getAiMove = useCallback((chessInstance: Chess) => {
+  // AI Move calculation based on difficulty
+  const getAiMove = useCallback((chessInstance: Chess, diff: AIDifficulty) => {
     const moves = chessInstance.moves({ verbose: true });
     if (moves.length === 0) return null;
 
-    // 1. Checkmate move
-    for (const m of moves) {
-      const copy = new Chess(chessInstance.fen());
-      copy.move(m);
-      if (copy.isCheckmate()) return m;
-    }
-
-    // 2. Capture highest value piece
-    let bestCapture = null;
-    let maxCaptureVal = 0;
-    for (const m of moves) {
-      if (m.captured) {
-        const val = pieceValues[m.captured] || 1;
-        if (val > maxCaptureVal) {
-          maxCaptureVal = val;
-          bestCapture = m;
+    // Easy: 80% random, 20% simple capture
+    if (diff === 'Easy') {
+      if (Math.random() < 0.25) {
+        const captures = moves.filter((m) => m.captured);
+        if (captures.length > 0) {
+          return captures[Math.floor(Math.random() * captures.length)];
         }
       }
-    }
-    if (bestCapture && Math.random() < 0.75) return bestCapture;
-
-    // 3. Center pawn/knight moves
-    const centerMoves = moves.filter((m) => ['d5', 'e5', 'd6', 'e6', 'c6', 'f6'].includes(m.to));
-    if (centerMoves.length > 0 && Math.random() < 0.5) {
-      return centerMoves[Math.floor(Math.random() * centerMoves.length)];
+      return moves[Math.floor(Math.random() * moves.length)];
     }
 
-    // 4. Random legal move
-    return moves[Math.floor(Math.random() * moves.length)];
+    // Medium: Immediate checkmate, capture highest value, center pawn/knight moves
+    if (diff === 'Medium') {
+      for (const m of moves) {
+        chessInstance.move(m);
+        const mate = chessInstance.isCheckmate();
+        chessInstance.undo();
+        if (mate) return m;
+      }
+
+      let bestCapture = null;
+      let maxCaptureVal = 0;
+      for (const m of moves) {
+        if (m.captured) {
+          const val = PIECE_WEIGHTS[m.captured] || 100;
+          if (val > maxCaptureVal) {
+            maxCaptureVal = val;
+            bestCapture = m;
+          }
+        }
+      }
+      if (bestCapture && Math.random() < 0.8) return bestCapture;
+
+      const centerMoves = moves.filter((m) => ['d5', 'e5', 'd6', 'e6', 'c6', 'f6'].includes(m.to));
+      if (centerMoves.length > 0 && Math.random() < 0.6) {
+        return centerMoves[Math.floor(Math.random() * centerMoves.length)];
+      }
+
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+
+    // Hard: 2-ply Minimax with Alpha-Beta
+    if (diff === 'Hard') {
+      let bestMove = moves[0];
+      let bestScore = -Infinity;
+
+      moves.sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+
+      for (const m of moves) {
+        chessInstance.move(m);
+        const score = minimaxChess(chessInstance, 1, false, -Infinity, Infinity);
+        chessInstance.undo();
+        if (score > bestScore) {
+          bestScore = score;
+          bestMove = m;
+        }
+      }
+      return bestMove;
+    }
+
+    // Impossible: 3-ply Minimax with Alpha-Beta and aggressive move ordering
+    let bestMove = moves[0];
+    let bestScore = -Infinity;
+
+    moves.sort((a, b) => {
+      const scoreA = (a.captured ? 10 : 0) + (a.promotion ? 8 : 0);
+      const scoreB = (b.captured ? 10 : 0) + (b.promotion ? 8 : 0);
+      return scoreB - scoreA;
+    });
+
+    for (const m of moves) {
+      chessInstance.move(m);
+      const score = minimaxChess(chessInstance, 2, false, -Infinity, Infinity);
+      chessInstance.undo();
+      if (score > bestScore) {
+        bestScore = score;
+        bestMove = m;
+      }
+    }
+    return bestMove;
   }, []);
 
   // AI turn loop
   useEffect(() => {
     if (!isPlayerTurn && !recorder.isGameOver && !recorder.isReviewMode) {
       const timer = setTimeout(() => {
-        const aiMove = getAiMove(game);
+        const aiMove = getAiMove(game, difficulty);
         if (!aiMove) {
           if (game.isCheckmate()) {
             recorder.finishGame({
@@ -163,8 +330,8 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
 
         const pieceName = PIECE_NAMES[aiMove.piece] || 'Piece';
         const desc = aiMove.captured
-          ? `AI moved ${pieceName} to ${aiMove.to} and captured ${PIECE_NAMES[aiMove.captured] || 'piece'}`
-          : `AI moved ${pieceName} from ${aiMove.from} to ${aiMove.to}`;
+          ? `AI (${difficulty}) moved ${pieceName} to ${aiMove.to} and captured ${PIECE_NAMES[aiMove.captured] || 'piece'}`
+          : `AI (${difficulty}) moved ${pieceName} from ${aiMove.from} to ${aiMove.to}`;
 
         const fromC = aiMove.from.charCodeAt(0) - 97;
         const fromR = 8 - parseInt(aiMove.from[1], 10);
@@ -173,7 +340,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
 
         recorder.recordMove({
           player: 'ai',
-          playerName: 'AI Opponent (Black)',
+          playerName: `AI Opponent (${difficulty})`,
           playerType: 'ai',
           notation: aiMove.san,
           action: newGame.isCheckmate()
@@ -195,7 +362,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
         if (newGame.isCheckmate()) {
           recorder.finishGame({
             winner: 'ai',
-            winnerName: 'AI Opponent (Black)',
+            winnerName: `AI Opponent (${difficulty})`,
             reason: 'Checkmate! AI defeated your king.',
           });
         } else if (newGame.isDraw()) {
@@ -210,7 +377,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
 
       return () => clearTimeout(timer);
     }
-  }, [isPlayerTurn, game, recorder, getAiMove, playMoveSound]);
+  }, [isPlayerTurn, game, difficulty, recorder, getAiMove, playMoveSound]);
 
   // Handle square selection for player
   const handleSquareClick = (squareKey: string) => {
@@ -344,12 +511,14 @@ export const ChessGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNam
       onRestartGame={handleRestart}
       soundEnabled={soundEnabled}
       onToggleSound={toggleSound}
+      difficulty={difficulty}
+      onDifficultyChange={setDifficulty}
       statusMessage={
         game.inCheck()
           ? 'Check! Protect your king'
           : isPlayerTurn
           ? 'Your turn (White)'
-          : 'AI is thinking (Black)...'
+          : `AI (${difficulty}) is thinking (Black)...`
       }
       isAiTurn={!isPlayerTurn && !recorder.isGameOver && !recorder.isReviewMode}
     >

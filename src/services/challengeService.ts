@@ -69,12 +69,12 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     points: 150,
     badgeReward: ALL_BADGES.find((b) => b.id === 'chess_tactician'),
     objective: 'White to move. Deliver Checkmate in 1 move!',
-    condition: 'Find the lethal Queen strike on the vulnerable f7 square.',
-    hint: 'Black left their f7 pawn defended only by their trapped king. Can your Queen strike?',
+    condition: 'Strike f7 with your Queen to eliminate all king escape squares.',
+    hint: 'Your Queen on f3 supported by Bishop on c4 can strike f7 (Qxf7#). Taking with the Queen seals the e7 square and delivers checkmate, whereas the Bishop check allows the king to escape to e7!',
     puzzleType: 'chess_mate',
     puzzleData: {
       fen: 'r1bqkb1r/pppp1ppp/2n5/4p3/2B1n3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 4',
-      winningMoves: ['Qxf7#', 'Qxf7+'],
+      winningMoves: ['Qxf7#'],
       correctMove: 'Qxf7#',
       from: 'f3',
       to: 'f7',
@@ -88,8 +88,8 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     points: 100,
     badgeReward: ALL_BADGES.find((b) => b.id === 'fork_master'),
     objective: 'Create a dual-threat fork in 1 move as X!',
-    condition: 'Place X in the optimal square to create 2 simultaneous winning paths.',
-    hint: 'Take the top-right corner (R1C3) or bottom-left (R3C1) to bridge two winning diagonals and edges.',
+    condition: 'Place X in an unoccupied corner to create 2 simultaneous winning threats.',
+    hint: 'Place X in the top-right corner (R1C3) or bottom-left corner (R3C1) to threaten both the adjacent row and column at once!',
     puzzleType: 'ttt_fork',
     puzzleData: {
       initialBoard: [
@@ -108,18 +108,19 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     points: 120,
     badgeReward: ALL_BADGES.find((b) => b.id === 'connect_genius'),
     objective: 'Drop the winning Yellow disc to connect four in a row!',
-    condition: 'Inspect the 7 columns and find the single winning alignment.',
-    hint: 'Look closely at row 4 (from bottom) across columns 3, 4, and 5!',
+    condition: 'Drop your disc into an open flank to complete the horizontal 4-in-a-row.',
+    hint: 'Look closely at the 3 Yellow discs in row 3 across Columns 4, 5, and 6. You can complete the 4-in-a-row by dropping into either open flank: Column 3 (button ↓ 3) or Column 7 (button ↓ 7)!',
     puzzleType: 'c4_drop',
     puzzleData: {
       winningCol: 2, // 0-indexed column 2 (Col 3)
+      winningCols: [2, 6], // Column 3 or Column 7 both complete the horizontal line!
       board: [
         [null, null, null, null, null, null, null],
         [null, null, null, null, null, null, null],
         [null, null, null, null, null, null, null],
-        [null, null, null, 'Y', 'Y', 'Y', null], // needs Col 2 (index 2) to complete 4!
-        ['R', 'Y', null, 'R', 'R', 'Y', 'R'],
-        ['R', 'R', null, 'Y', 'Y', 'R', 'Y'],
+        [null, null, null, 'Y', 'Y', 'Y', null], // Col 2 or Col 6 completes 4-in-a-row!
+        ['R', 'Y', 'R', 'R', 'R', 'Y', 'R'],
+        ['R', 'R', 'R', 'Y', 'Y', 'R', 'Y'],
       ],
     },
   },
@@ -132,7 +133,7 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     badgeReward: ALL_BADGES.find((b) => b.id === 'chess_tactician'),
     objective: 'White to move. Strike with Back-Rank Checkmate in 1 move!',
     condition: 'Exploit Black\'s pawns blocking their king on the 8th rank.',
-    hint: 'Move your active Rook all the way to the 8th rank.',
+    hint: 'Move your active Rook on e2 all the way to the 8th rank (Re8#) to trap the king behind its pawn shield.',
     puzzleType: 'chess_mate',
     puzzleData: {
       fen: '6k1/5ppp/8/8/8/8/4R1PP/6K1 w - - 0 1',
@@ -168,14 +169,14 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     badgeReward: ALL_BADGES.find((b) => b.id === 'chess_tactician'),
     objective: 'White to move. Deliver the legendary Smothered Checkmate in 1 move!',
     condition: 'Use your Knight to checkmate a king suffocated by its own friendly pieces.',
-    hint: 'Knights can jump over pieces! Find the square checking the King on h8.',
+    hint: 'Your Knight on h6 can leap to f7, delivering an inescapable smothered checkmate against the King on h8!',
     puzzleType: 'chess_mate',
     puzzleData: {
-      fen: '6rk/5Npp/8/8/8/8/6PP/7K w - - 0 1',
-      winningMoves: ['Nh6#', 'Nf7#'],
+      fen: '6rk/6pp/7N/8/8/8/6PP/7K w - - 0 1',
+      winningMoves: ['Nf7#'],
       correctMove: 'Nf7#',
-      from: 'f7',
-      to: 'f7', // or knight already poised
+      from: 'h6',
+      to: 'f7',
     },
   },
   {

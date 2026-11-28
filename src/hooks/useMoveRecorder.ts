@@ -316,6 +316,7 @@ export function useMoveRecorder<TBoardState>({
   }, [exportTranscript]);
 
   return {
+    gameId,
     moves,
     initialBoard: baseInitialBoard,
     currentStepIndex,

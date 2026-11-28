@@ -6,9 +6,15 @@ interface BadgeProps {
   badge: BadgeType;
   isUnlocked?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  progress?: {
+    current: number;
+    max: number;
+    percentage: number;
+    label?: string;
+  };
 }
 
-export const Badge: React.FC<BadgeProps> = ({ badge, isUnlocked = true, size = 'md' }) => {
+export const Badge: React.FC<BadgeProps> = ({ badge, isUnlocked = true, size = 'md', progress }) => {
   const rarityColors = {
     Common: {
       border: 'border-slate-700',
@@ -78,9 +84,33 @@ export const Badge: React.FC<BadgeProps> = ({ badge, isUnlocked = true, size = '
           {badge.description}
         </p>
 
+        {/* Progress Bar (if provided) */}
+        {progress && (
+          <div className="mt-2.5">
+            <div className="flex items-center justify-between text-[10px] font-mono mb-1">
+              <span className="text-slate-400">
+                {progress.label || (isUnlocked ? 'Completed' : 'Goal Progress')}
+              </span>
+              <span className={isUnlocked ? 'text-emerald-400 font-bold' : 'text-slate-300 font-semibold'}>
+                {progress.current} / {progress.max}
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-slate-800">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  isUnlocked
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                    : 'bg-gradient-to-r from-cyan-500 to-blue-500'
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, progress.percentage))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {isUnlocked && badge.unlockedAt && (
-          <span className="text-[10px] text-slate-500 mt-1.5 block font-mono">
-            Unlocked {new Date(badge.unlockedAt).toLocaleDateString()}
+          <span className="text-[10px] text-slate-500 mt-2 block font-mono">
+            ✓ Unlocked {new Date(badge.unlockedAt).toLocaleDateString()}
           </span>
         )}
       </div>
