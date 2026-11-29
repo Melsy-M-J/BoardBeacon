@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useCallback } from 'react';
+import React, { useState, useEffect, useContext, useCallback, useRef } from 'react';
 import { GameComponentProps } from '../../types';
 import { useMoveRecorder } from '../../hooks/useMoveRecorder';
 import BaseGameContainer from '../../components/base/BaseGameContainer';
@@ -112,11 +112,26 @@ export const LudoGame: React.FC<GameComponentProps> = ({
 
   const [gameState, setGameState] = useState<LudoState>(initialLudo);
   const [turn, setTurn] = useState<'player' | 'ai'>('player');
-  const [phase, setPhase] = useState<'need_roll' | 'rolling' | 'select_token'>('need_roll');
+  const [phase, setPhase] = useState<'need_roll' | 'rolling' | 'auto_moving' | 'select_token'>('need_roll');
   const [pendingRoll, setPendingRoll] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>(
     'Roll the dice! Need a 6 to leave your Yard.'
   );
+  const rollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoMoveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPendingTimers = useCallback(() => {
+    if (rollTimerRef.current) {
+      clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = null;
+    }
+    if (autoMoveTimerRef.current) {
+      clearTimeout(autoMoveTimerRef.current);
+      autoMoveTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearPendingTimers, [clearPendingTimers]);
 
   const recorder = useMoveRecorder<LudoState>({
     gameId: 'ludo',
@@ -278,7 +293,8 @@ export const LudoGame: React.FC<GameComponentProps> = ({
     setPhase('rolling');
     playMoveSound('jump');
 
-    setTimeout(() => {
+    rollTimerRef.current = setTimeout(() => {
+      rollTimerRef.current = null;
       const roll = rollDice();
 
       // Standard Ludo rule: 3 consecutive 6s forfeits turn
@@ -334,6 +350,23 @@ export const LudoGame: React.FC<GameComponentProps> = ({
             : `Rolled ${roll}; no legal moves available (exact roll needed for HOME).`,
           boardSnapshot: passState,
         });
+        return;
+      }
+
+      // If only one piece can legally move, move it automatically
+      if (movable.length === 1) {
+        const onlyIdx = movable[0];
+        const snapshot = gameState;
+        setGameState((prev) => ({ ...prev, lastRoll: roll }));
+        setPendingRoll(roll);
+        setPhase('auto_moving');
+        setStatusMessage(
+          `Rolled ${roll}! Only Token #${onlyIdx + 1} can move — moving automatically...`
+        );
+        autoMoveTimerRef.current = setTimeout(() => {
+          autoMoveTimerRef.current = null;
+          executeTokenMove('player', onlyIdx, roll, snapshot);
+        }, 320);
         return;
       }
 
@@ -459,6 +492,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
   }, [turn, phase, gameState, recorder, difficulty, executeTokenMove]);
 
   const handleRestart = () => {
+    clearPendingTimers();
     setGameState(initialLudo);
     setTurn('player');
     setPhase('need_roll');
@@ -503,6 +537,8 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                 <span>
                   {phase === 'rolling'
                     ? 'Rolling...'
+                    : phase === 'auto_moving'
+                    ? `Moving (${pendingRoll})...`
                     : phase === 'select_token'
                     ? `Choose Token (${pendingRoll})`
                     : 'Roll Dice'}
