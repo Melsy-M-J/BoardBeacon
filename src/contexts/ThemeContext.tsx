@@ -34,6 +34,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const currentTheme = useMemo(() => THEMES[theme] || THEMES['classic-midnight'], [theme]);
 
+  useEffect(() => {
+    if (user?.theme && THEMES[user.theme]) {
+      setThemeState(user.theme);
+    }
+  }, [user?.theme]);
+
   // Synchronize CSS custom properties whenever theme changes
   useEffect(() => {
     const root = document.documentElement;

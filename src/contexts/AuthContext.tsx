@@ -1,18 +1,56 @@
-import React, { createContext, useState, useEffect, useCallback } from 'react';
-import { UserProfile, GameId, UserStats, DailyChallenge, Badge, ThemeId, AIDifficulty } from '../types';
+import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
+import {
+  User,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile as updateFirebaseProfile,
+  signOut,
+} from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+import {
+  UserProfile,
+  UserAccountDetails,
+  GameId,
+  UserStats,
+  DailyChallenge,
+  Badge,
+  ThemeId,
+  AIDifficulty,
+} from '../types';
 import { ALL_BADGES, getTodayDateString } from '../services/challengeService';
 import { evaluateAllAchievements, getLoginBonusForStreak } from '../services/achievementService';
+import {
+  DEFAULT_STATS,
+  buildDefaultUserProfile,
+  ensureUserDocuments,
+  subscribeToUserProgress,
+  updateUserPreferences,
+  saveUserProgress,
+  recordMatchToDatabase,
+  resetUserProgressInDatabase,
+} from '../services/firestoreService';
+
+export type AuthStatus = 'loading' | 'unauthenticated' | 'unverified' | 'authorized';
 
 function getYesterdayDateString(): string {
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
-  return `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+  return `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
+    yesterday.getDate()
+  ).padStart(2, '0')}`;
 }
 
-function applyDailyLoginCheck(profile: UserProfile): UserProfile {
+function applyDailyLoginCheck(profile: UserProfile): {
+  updatedProfile: UserProfile;
+  changed: boolean;
+} {
   const today = getTodayDateString();
   if (profile.lastLoginDate === today) {
-    return profile;
+    return { updatedProfile: profile, changed: false };
   }
 
   const yesterday = getYesterdayDateString();
@@ -39,16 +77,59 @@ function applyDailyLoginCheck(profile: UserProfile): UserProfile {
     updated.unlockedBadges = [...(updated.unlockedBadges || []), ...newBadgesToUnlock];
   }
 
-  return updated;
+  return { updatedProfile: updated, changed: true };
+}
+
+function mapFirebaseAuthError(error: unknown): string {
+  const code = (error as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Invalid email or password. Please check your credentials and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in instead.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment before trying again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before completion.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Authentication. Enable the Email/Password provider in Firebase Console → Authentication → Sign-in method, or use Google Sign-In.';
+    case 'auth/network-request-failed':
+      return 'Network error. Please check your connection and try again.';
+    default:
+      return error instanceof Error ? error.message : 'Authentication failed. Please try again.';
+  }
 }
 
 interface AuthContextType {
   user: UserProfile;
+  firebaseUser: User | null;
+  accountDetails: UserAccountDetails | null;
+  authStatus: AuthStatus;
+  authError: string | null;
+  isAuthSubmitting: boolean;
+  clearAuthError: () => void;
   isAuthModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
+  signUpWithEmail: (email: string, password: string, username: string) => Promise<boolean>;
+  signInWithEmail: (email: string, password: string) => Promise<boolean>;
+  signInWithGoogle: () => Promise<boolean>;
+  resendVerificationEmail: () => Promise<boolean>;
+  refreshVerificationStatus: () => Promise<boolean>;
+  sendPasswordReset: (email: string) => Promise<boolean>;
+  signOutUser: () => Promise<void>;
   updateUsername: (name: string) => void;
   updateAvatar: (avatar: string) => void;
   updateTheme: (theme: ThemeId) => void;
+  updateAiDifficulty: (difficulty: AIDifficulty) => void;
+  markGuideSeen: (gameId: string) => void;
   toggleSound: () => void;
   deleteAccount: () => void;
   recordMatchResult: (params: {
@@ -67,51 +148,30 @@ interface AuthContextType {
   };
 }
 
-const defaultStats: UserStats = {
-  gamesPlayed: 0,
-  gamesWon: 0,
-  gamesLost: 0,
-  gamesDrawn: 0,
-  winStreak: 0,
-  bestStreak: 0,
-};
-
-const initialProfile: UserProfile = {
-  id: 'player_1',
-  username: 'Challenger',
-  avatar: '🎲',
-  soundEnabled: true,
-  points: 120, // Starting bonus points
-  dailyStreak: 1,
-  loginStreak: 0,
-  bestLoginStreak: 0,
-  totalLoginDays: 0,
-  completedChallengeIds: [],
-  unlockedBadges: [
-    { ...ALL_BADGES[0], unlockedAt: Date.now() - 86400000 }, // initial badge preview
-  ],
-  globalStats: { ...defaultStats },
-  stats: {
-    'tic-tac-toe': { ...defaultStats },
-    'connect-four': { ...defaultStats },
-    'checkers': { ...defaultStats },
-    'chess': { ...defaultStats },
-    'memory-game': { ...defaultStats },
-    'sudoku': { ...defaultStats },
-    'ludo': { ...defaultStats },
-    'snake-and-ladder': { ...defaultStats },
-    'mahjong': { ...defaultStats },
-  },
-  recentGames: [],
-};
+const initialProfile: UserProfile = buildDefaultUserProfile('guest', 'Challenger', '', 'password');
 
 export const AuthContext = createContext<AuthContextType>({
   user: initialProfile,
+  firebaseUser: null,
+  accountDetails: null,
+  authStatus: 'loading',
+  authError: null,
+  isAuthSubmitting: false,
+  clearAuthError: () => {},
   isAuthModalOpen: false,
   setAuthModalOpen: () => {},
+  signUpWithEmail: async () => false,
+  signInWithEmail: async () => false,
+  signInWithGoogle: async () => false,
+  resendVerificationEmail: async () => false,
+  refreshVerificationStatus: async () => false,
+  sendPasswordReset: async () => false,
+  signOutUser: async () => {},
   updateUsername: () => {},
   updateAvatar: () => {},
   updateTheme: () => {},
+  updateAiDifficulty: () => {},
+  markGuideSeen: () => {},
   toggleSound: () => {},
   deleteAccount: () => {},
   recordMatchResult: () => {},
@@ -119,76 +179,332 @@ export const AuthContext = createContext<AuthContextType>({
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile>(() => {
-    try {
-      const saved = localStorage.getItem('boardbeacon_user');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        const loadedUser: UserProfile = {
-          ...initialProfile,
-          ...parsed,
-          points: parsed.points !== undefined ? parsed.points : initialProfile.points,
-          dailyStreak: parsed.dailyStreak !== undefined ? parsed.dailyStreak : initialProfile.dailyStreak,
-          loginStreak: parsed.loginStreak !== undefined ? parsed.loginStreak : 0,
-          bestLoginStreak: parsed.bestLoginStreak !== undefined ? parsed.bestLoginStreak : 0,
-          totalLoginDays: parsed.totalLoginDays !== undefined ? parsed.totalLoginDays : 0,
-          completedChallengeIds: parsed.completedChallengeIds || [],
-          unlockedBadges: parsed.unlockedBadges || initialProfile.unlockedBadges,
-        };
-        const withLogin = applyDailyLoginCheck(loadedUser);
-        const { newBadgesToUnlock } = evaluateAllAchievements(withLogin);
-        if (newBadgesToUnlock.length > 0) {
-          withLogin.unlockedBadges = [...withLogin.unlockedBadges, ...newBadgesToUnlock];
-        }
-        return withLogin;
-      }
-    } catch {}
-    return applyDailyLoginCheck({ ...initialProfile });
-  });
+  const [user, setUser] = useState<UserProfile>(initialProfile);
+  const userRef = useRef<UserProfile>(user);
+  userRef.current = user;
 
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [accountDetails, setAccountDetails] = useState<UserAccountDetails | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('boardbeacon_user', JSON.stringify(user));
-    } catch {}
-  }, [user]);
+  const pendingUsernameRef = useRef<string | undefined>(undefined);
+  const unsubscribeProgressRef = useRef<(() => void) | null>(null);
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const hydrateAuthorizedUser = useCallback(async (fbUser: User) => {
+    const providerId = fbUser.providerData?.[0]?.providerId;
+    const authProvider: 'password' | 'google' =
+      providerId === 'google.com' ? 'google' : 'password';
+
+    const { profile, accountDetails: details } = await ensureUserDocuments(fbUser, {
+      preferredUsername: pendingUsernameRef.current || fbUser.displayName || undefined,
+      authProvider,
+    });
+    pendingUsernameRef.current = undefined;
+
+    const { updatedProfile, changed } = applyDailyLoginCheck(profile);
+    const achCheck = evaluateAllAchievements(updatedProfile);
+    let finalProfile = updatedProfile;
+    let shouldSave = changed;
+
+    if (achCheck.newBadgesToUnlock.length > 0) {
+      finalProfile = {
+        ...updatedProfile,
+        unlockedBadges: [...updatedProfile.unlockedBadges, ...achCheck.newBadgesToUnlock],
+      };
+      shouldSave = true;
+    }
+
+    if (shouldSave) {
+      await saveUserProgress(fbUser.uid, finalProfile);
+    }
+
+    setUser(finalProfile);
+    setAccountDetails(details);
+    setAuthStatus('authorized');
+
+    if (unsubscribeProgressRef.current) {
+      unsubscribeProgressRef.current();
+    }
+    unsubscribeProgressRef.current = subscribeToUserProgress(fbUser, authProvider, (liveProfile) => {
+      setUser(liveProfile);
+    });
+  }, []);
 
   useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (unsubscribeProgressRef.current) {
+        unsubscribeProgressRef.current();
+        unsubscribeProgressRef.current = null;
+      }
+
+      if (!fbUser) {
+        setFirebaseUser(null);
+        setAccountDetails(null);
+        setUser(initialProfile);
+        setAuthStatus('unauthenticated');
+        return;
+      }
+
+      setFirebaseUser(fbUser);
+
+      if (!fbUser.emailVerified) {
+        setAccountDetails({
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          role: 'player',
+          authProvider: fbUser.providerData?.[0]?.providerId === 'google.com' ? 'google' : 'password',
+          emailVerified: false,
+        });
+        setAuthStatus('unverified');
+        return;
+      }
+
+      try {
+        await hydrateAuthorizedUser(fbUser);
+      } catch (err) {
+        console.error('Failed to initialize user database profile:', err);
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load your player profile from the database.'
+        );
+        setAuthStatus('unauthenticated');
+      }
+    });
+
+    return () => {
+      unsubAuth();
+      if (unsubscribeProgressRef.current) {
+        unsubscribeProgressRef.current();
+      }
+    };
+  }, [hydrateAuthorizedUser]);
+
+  // Day rollover check while authorized
+  useEffect(() => {
     const checkDayRollover = () => {
-      setUser((prev) => {
-        const checked = applyDailyLoginCheck(prev);
-        return checked === prev ? prev : checked;
-      });
+      if (authStatus !== 'authorized' || !firebaseUser?.uid) return;
+      const { updatedProfile, changed } = applyDailyLoginCheck(userRef.current);
+      if (changed) {
+        setUser(updatedProfile);
+        void saveUserProgress(firebaseUser.uid, updatedProfile);
+      }
     };
     window.addEventListener('focus', checkDayRollover);
     return () => window.removeEventListener('focus', checkDayRollover);
+  }, [authStatus, firebaseUser?.uid]);
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string, username: string): Promise<boolean> => {
+      setAuthError(null);
+      setIsAuthSubmitting(true);
+      try {
+        const cleanName = username.trim().slice(0, 32) || 'Challenger';
+        pendingUsernameRef.current = cleanName;
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateFirebaseProfile(cred.user, { displayName: cleanName });
+        await sendEmailVerification(cred.user);
+        setFirebaseUser(cred.user);
+        setAuthStatus(cred.user.emailVerified ? 'authorized' : 'unverified');
+        return true;
+      } catch (err) {
+        pendingUsernameRef.current = undefined;
+        setAuthError(mapFirebaseAuthError(err));
+        return false;
+      } finally {
+        setIsAuthSubmitting(false);
+      }
+    },
+    []
+  );
+
+  const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
+    setAuthError(null);
+    setIsAuthSubmitting(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (!cred.user.emailVerified) {
+        setFirebaseUser(cred.user);
+        setAuthStatus('unverified');
+      }
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsAuthSubmitting(false);
+    }
   }, []);
 
-  const updateUsername = useCallback((username: string) => {
-    setUser((prev) => ({ ...prev, username }));
+  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+    setAuthError(null);
+    setIsAuthSubmitting(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsAuthSubmitting(false);
+    }
   }, []);
 
-  const updateAvatar = useCallback((avatar: string) => {
-    setUser((prev) => ({ ...prev, avatar }));
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    setAuthError(null);
+    setIsAuthSubmitting(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsAuthSubmitting(false);
+    }
   }, []);
 
-  const updateTheme = useCallback((theme: ThemeId) => {
-    setUser((prev) => ({ ...prev, theme }));
+  const refreshVerificationStatus = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    setAuthError(null);
+    setIsAuthSubmitting(true);
+    try {
+      await auth.currentUser.reload();
+      const refreshed = auth.currentUser;
+      if (refreshed.emailVerified) {
+        await refreshed.getIdToken(true);
+        setFirebaseUser(refreshed);
+        await hydrateAuthorizedUser(refreshed);
+        return true;
+      }
+      setAuthError(
+        'Email is not verified yet. Please click the verification link in your inbox, then try again.'
+      );
+      return false;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  }, [hydrateAuthorizedUser]);
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<boolean> => {
+    setAuthError(null);
+    setIsAuthSubmitting(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsAuthSubmitting(false);
+    }
   }, []);
+
+  const signOutUser = useCallback(async () => {
+    setAuthError(null);
+    if (unsubscribeProgressRef.current) {
+      unsubscribeProgressRef.current();
+      unsubscribeProgressRef.current = null;
+    }
+    await signOut(auth);
+  }, []);
+
+  const updateUsername = useCallback(
+    (username: string) => {
+      const clean = username.trim().slice(0, 32);
+      if (!clean) return;
+      const next = { ...userRef.current, username: clean };
+      setUser(next);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateFirebaseProfile(firebaseUser, { displayName: clean }).catch(() => {});
+        void updateUserPreferences(firebaseUser.uid, { username: clean }, next);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const updateAvatar = useCallback(
+    (avatar: string) => {
+      const next = { ...userRef.current, avatar };
+      setUser(next);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserPreferences(firebaseUser.uid, { avatar }, next);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const updateTheme = useCallback(
+    (theme: ThemeId) => {
+      const next = { ...userRef.current, theme };
+      setUser(next);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserPreferences(firebaseUser.uid, { theme });
+      }
+    },
+    [firebaseUser]
+  );
+
+  const updateAiDifficulty = useCallback(
+    (aiDifficulty: AIDifficulty) => {
+      const next = { ...userRef.current, aiDifficulty };
+      setUser(next);
+      try {
+        localStorage.setItem('boardbeacon_ai_difficulty', aiDifficulty);
+      } catch {}
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserPreferences(firebaseUser.uid, { aiDifficulty });
+      }
+    },
+    [firebaseUser]
+  );
+
+  const markGuideSeen = useCallback(
+    (gameId: string) => {
+      const current = userRef.current.seenGuideIds || [];
+      if (current.includes(gameId)) return;
+      const updatedGuides = [...current, gameId];
+      const next = { ...userRef.current, seenGuideIds: updatedGuides };
+      setUser(next);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserPreferences(firebaseUser.uid, { seenGuideIds: updatedGuides });
+      }
+    },
+    [firebaseUser]
+  );
 
   const toggleSound = useCallback(() => {
-    setUser((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }));
-  }, []);
+    const soundEnabled = !userRef.current.soundEnabled;
+    const next = { ...userRef.current, soundEnabled };
+    setUser(next);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void updateUserPreferences(firebaseUser.uid, { soundEnabled });
+    }
+  }, [firebaseUser]);
 
   const deleteAccount = useCallback(() => {
-    try {
-      localStorage.removeItem('boardbeacon_user');
-      localStorage.removeItem('boardbeacon_matches');
-      localStorage.removeItem('boardbeacon_seen_guides');
-    } catch {}
-    setUser(applyDailyLoginCheck({ ...initialProfile, id: `player_${Date.now()}` }));
-  }, []);
+    const current = userRef.current;
+    const fresh = buildDefaultUserProfile(
+      current.id,
+      current.username,
+      current.email,
+      current.authProvider || 'password'
+    );
+    const { updatedProfile } = applyDailyLoginCheck(fresh);
+    setUser(updatedProfile);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void resetUserProgressInDatabase(firebaseUser.uid, updatedProfile);
+    }
+  }, [firebaseUser]);
 
   const recordMatchResult = useCallback(
     ({
@@ -208,160 +524,173 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       difficulty?: AIDifficulty;
       moveHistorySummary?: string[];
     }) => {
-      setUser((prev) => {
-        const gameStats = prev.stats[gameId] || { ...defaultStats };
-        const gStats = prev.globalStats || { ...defaultStats };
+      const prev = userRef.current;
+      const gameStats = prev.stats[gameId] || { ...DEFAULT_STATS };
+      const gStats = prev.globalStats || { ...DEFAULT_STATS };
 
-        const won = result === 'win';
-        const lost = result === 'loss';
-        const drawn = result === 'draw';
+      const won = result === 'win';
+      const lost = result === 'loss';
+      const drawn = result === 'draw';
 
-        const newGameStats: UserStats = {
-          gamesPlayed: gameStats.gamesPlayed + 1,
-          gamesWon: gameStats.gamesWon + (won ? 1 : 0),
-          gamesLost: gameStats.gamesLost + (lost ? 1 : 0),
-          gamesDrawn: gameStats.gamesDrawn + (drawn ? 1 : 0),
-          winStreak: won ? gameStats.winStreak + 1 : 0,
-          bestStreak: won
-            ? Math.max(gameStats.bestStreak, gameStats.winStreak + 1)
-            : gameStats.bestStreak,
-        };
+      const newGameStats: UserStats = {
+        gamesPlayed: gameStats.gamesPlayed + 1,
+        gamesWon: gameStats.gamesWon + (won ? 1 : 0),
+        gamesLost: gameStats.gamesLost + (lost ? 1 : 0),
+        gamesDrawn: gameStats.gamesDrawn + (drawn ? 1 : 0),
+        winStreak: won ? gameStats.winStreak + 1 : 0,
+        bestStreak: won
+          ? Math.max(gameStats.bestStreak, gameStats.winStreak + 1)
+          : gameStats.bestStreak,
+      };
 
-        const newGlobalStats: UserStats = {
-          gamesPlayed: gStats.gamesPlayed + 1,
-          gamesWon: gStats.gamesWon + (won ? 1 : 0),
-          gamesLost: gStats.gamesLost + (lost ? 1 : 0),
-          gamesDrawn: gStats.gamesDrawn + (drawn ? 1 : 0),
-          winStreak: won ? gStats.winStreak + 1 : 0,
-          bestStreak: won
-            ? Math.max(gStats.bestStreak, gStats.winStreak + 1)
-            : gStats.bestStreak,
-        };
+      const newGlobalStats: UserStats = {
+        gamesPlayed: gStats.gamesPlayed + 1,
+        gamesWon: gStats.gamesWon + (won ? 1 : 0),
+        gamesLost: gStats.gamesLost + (lost ? 1 : 0),
+        gamesDrawn: gStats.gamesDrawn + (drawn ? 1 : 0),
+        winStreak: won ? gStats.winStreak + 1 : 0,
+        bestStreak: won
+          ? Math.max(gStats.bestStreak, gStats.winStreak + 1)
+          : gStats.bestStreak,
+      };
 
-        const newRecentGame = {
-          id: `match_${Date.now()}`,
-          gameId,
-          gameName,
-          date: Date.now(),
-          result,
-          turns,
-          durationSeconds,
-          difficulty,
-          moveHistorySummary,
-        };
+      const newRecentGame = {
+        id: `match_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        gameId,
+        gameName,
+        date: Date.now(),
+        result,
+        turns,
+        durationSeconds,
+        ...(difficulty ? { difficulty } : {}),
+        ...(moveHistorySummary ? { moveHistorySummary } : {}),
+      };
 
-        const updatedUser: UserProfile = {
-          ...prev,
-          globalStats: newGlobalStats,
-          stats: {
-            ...prev.stats,
-            [gameId]: newGameStats,
-          },
-          recentGames: [newRecentGame, ...prev.recentGames.slice(0, 19)],
-        };
+      const updatedUser: UserProfile = {
+        ...prev,
+        globalStats: newGlobalStats,
+        stats: {
+          ...prev.stats,
+          [gameId]: newGameStats,
+        },
+        recentGames: [newRecentGame, ...prev.recentGames.slice(0, 19)],
+      };
 
-        const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
-        if (newBadgesToUnlock.length > 0) {
-          updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
-        }
+      const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
+      if (newBadgesToUnlock.length > 0) {
+        updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
+      }
 
-        return updatedUser;
-      });
+      setUser(updatedUser);
+
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void recordMatchToDatabase(firebaseUser.uid, newRecentGame, updatedUser);
+      }
     },
-    []
+    [firebaseUser]
   );
 
   const completeDailyChallenge = useCallback(
     (challenge: DailyChallenge) => {
+      const prev = userRef.current;
       const today = getTodayDateString();
       const pointsToAward = challenge.points || 100;
       const newlyEarnedBadges: Badge[] = [];
 
-      let resultingStreak = user.dailyStreak;
-
-      setUser((prev) => {
-        // If already completed this specific challenge id, don't duplicate points
-        if (prev.completedChallengeIds.includes(challenge.id)) {
-          return prev;
-        }
-
-        // Calculate streak
-        let newStreak = prev.dailyStreak;
-        if (!prev.lastChallengeDate) {
-          newStreak = 1;
-        } else if (prev.lastChallengeDate === today) {
-          // already did a challenge today
-          newStreak = prev.dailyStreak;
-        } else {
-          // Check if yesterday
-          const yesterday = new Date();
-          yesterday.setDate(yesterday.getDate() - 1);
-          const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
-          if (prev.lastChallengeDate === yStr) {
-            newStreak = prev.dailyStreak + 1;
-          } else {
-            newStreak = 1; // broken streak
-          }
-        }
-        resultingStreak = newStreak;
-
-        const updatedPoints = (prev.points || 0) + pointsToAward;
-        const currentBadges = [...prev.unlockedBadges];
-
-        // Check challenge badge reward
-        if (challenge.badgeReward && !currentBadges.some((b) => b.id === challenge.badgeReward!.id)) {
-          const b = { ...challenge.badgeReward, unlockedAt: Date.now() };
-          currentBadges.push(b);
-          newlyEarnedBadges.push(b);
-        }
-
-        // Check Streak badges
-        if (newStreak >= 3 && !currentBadges.some((b) => b.id === 'streak_3')) {
-          const b = { ...ALL_BADGES.find((x) => x.id === 'streak_3')!, unlockedAt: Date.now() };
-          currentBadges.push(b);
-          newlyEarnedBadges.push(b);
-        }
-        if (newStreak >= 7 && !currentBadges.some((b) => b.id === 'streak_7')) {
-          const b = { ...ALL_BADGES.find((x) => x.id === 'streak_7')!, unlockedAt: Date.now() };
-          currentBadges.push(b);
-          newlyEarnedBadges.push(b);
-        }
-
-        // Check points badge
-        if (updatedPoints >= 1000 && !currentBadges.some((b) => b.id === 'puzzle_perfectionist')) {
-          const b = { ...ALL_BADGES.find((x) => x.id === 'puzzle_perfectionist')!, unlockedAt: Date.now() };
-          currentBadges.push(b);
-          newlyEarnedBadges.push(b);
-        }
-
+      if (prev.completedChallengeIds.includes(challenge.id)) {
         return {
-          ...prev,
-          points: updatedPoints,
-          dailyStreak: newStreak,
-          lastChallengeDate: today,
-          completedChallengeIds: [...prev.completedChallengeIds, challenge.id],
-          unlockedBadges: currentBadges,
+          pointsAwarded: 0,
+          newBadges: [],
+          newStreak: prev.dailyStreak,
         };
-      });
+      }
+
+      let newStreak = prev.dailyStreak;
+      if (!prev.lastChallengeDate) {
+        newStreak = 1;
+      } else if (prev.lastChallengeDate === today) {
+        newStreak = prev.dailyStreak;
+      } else {
+        const yStr = getYesterdayDateString();
+        newStreak = prev.lastChallengeDate === yStr ? prev.dailyStreak + 1 : 1;
+      }
+
+      const updatedPoints = (prev.points || 0) + pointsToAward;
+      const currentBadges = [...prev.unlockedBadges];
+
+      if (challenge.badgeReward && !currentBadges.some((b) => b.id === challenge.badgeReward!.id)) {
+        const b = { ...challenge.badgeReward, unlockedAt: Date.now() };
+        currentBadges.push(b);
+        newlyEarnedBadges.push(b);
+      }
+
+      if (newStreak >= 3 && !currentBadges.some((b) => b.id === 'streak_3')) {
+        const b = { ...ALL_BADGES.find((x) => x.id === 'streak_3')!, unlockedAt: Date.now() };
+        currentBadges.push(b);
+        newlyEarnedBadges.push(b);
+      }
+      if (newStreak >= 7 && !currentBadges.some((b) => b.id === 'streak_7')) {
+        const b = { ...ALL_BADGES.find((x) => x.id === 'streak_7')!, unlockedAt: Date.now() };
+        currentBadges.push(b);
+        newlyEarnedBadges.push(b);
+      }
+      if (updatedPoints >= 1000 && !currentBadges.some((b) => b.id === 'puzzle_perfectionist')) {
+        const b = {
+          ...ALL_BADGES.find((x) => x.id === 'puzzle_perfectionist')!,
+          unlockedAt: Date.now(),
+        };
+        currentBadges.push(b);
+        newlyEarnedBadges.push(b);
+      }
+
+      const updatedUser: UserProfile = {
+        ...prev,
+        points: updatedPoints,
+        dailyStreak: newStreak,
+        lastChallengeDate: today,
+        completedChallengeIds: [...prev.completedChallengeIds, challenge.id],
+        unlockedBadges: currentBadges,
+      };
+
+      setUser(updatedUser);
+
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser);
+      }
 
       return {
         pointsAwarded: pointsToAward,
         newBadges: newlyEarnedBadges,
-        newStreak: resultingStreak,
+        newStreak,
       };
     },
-    [user.dailyStreak]
+    [firebaseUser]
   );
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        firebaseUser,
+        accountDetails,
+        authStatus,
+        authError,
+        isAuthSubmitting,
+        clearAuthError,
         isAuthModalOpen,
         setAuthModalOpen,
+        signUpWithEmail,
+        signInWithEmail,
+        signInWithGoogle,
+        resendVerificationEmail,
+        refreshVerificationStatus,
+        sendPasswordReset,
+        signOutUser,
         updateUsername,
         updateAvatar,
         updateTheme,
+        updateAiDifficulty,
+        markGuideSeen,
         toggleSound,
         deleteAccount,
         recordMatchResult,

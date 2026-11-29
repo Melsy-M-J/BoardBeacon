@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { GameAudioContext } from '../contexts/AudioContext';
 import { ThemeContext } from '../contexts/ThemeContext';
-import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, Palette } from 'lucide-react';
+import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut } from 'lucide-react';
 
 interface HeaderProps {
   currentView: 'lobby' | 'challenges' | 'profile' | 'leaderboard';
@@ -10,7 +10,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
-  const { user } = useContext(AuthContext);
+  const { user, signOutUser } = useContext(AuthContext);
   const { soundEnabled, toggleSound } = useContext(GameAudioContext);
   const { currentTheme } = useContext(ThemeContext);
 
@@ -117,6 +117,15 @@ export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
           title={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
         >
           {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--theme-accent-hover)]" /> : <VolumeX className="w-4 h-4 opacity-50" />}
+        </button>
+
+        {/* Sign Out */}
+        <button
+          onClick={() => void signOutUser()}
+          className="p-1.5 sm:p-2 rounded-xl transition-colors hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 cursor-pointer"
+          title={`Sign out (${user?.email || user?.username})`}
+        >
+          <LogOut className="w-4 h-4" />
         </button>
       </div>
     </header>

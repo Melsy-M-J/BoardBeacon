@@ -45,12 +45,37 @@ export interface UserStats {
   bestStreak: number;
 }
 
+export interface UserAccountDetails {
+  uid: string;
+  email: string;
+  role: 'player';
+  authProvider: 'password' | 'google';
+  emailVerified: boolean;
+}
+
+export interface LeaderboardPlayer {
+  uid: string;
+  username: string;
+  avatar: string;
+  points: number;
+  gamesPlayed: number;
+  gamesWon: number;
+  bestStreak: number;
+  isPublic: boolean;
+}
+
 export interface UserProfile {
   id: string;
   username: string;
+  email?: string;
+  role?: 'player';
+  authProvider?: 'password' | 'google';
+  emailVerified?: boolean;
   avatar: string;
   soundEnabled: boolean;
   theme?: ThemeId;
+  aiDifficulty?: AIDifficulty;
+  seenGuideIds?: string[];
   points: number;
   dailyStreak: number;
   lastChallengeDate?: string;
@@ -79,3 +104,4 @@ export interface UserProfile {
     moveHistorySummary?: string[];
   }>;
 }
+

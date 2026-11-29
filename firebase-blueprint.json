@@ -1,0 +1,310 @@
+{
+  "entities": {
+    "UserAnchor": {
+      "title": "UserAnchor",
+      "description": "Root user anchor document used for ownership verification and role immutability.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player"],
+          "maxLength": 16,
+          "description": "Fixed player role preventing self-assigned privilege escalation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user account record was last updated."
+        }
+      },
+      "required": ["uid", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Strictly isolated PII account details (email, auth provider, verification metadata).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["password", "google"],
+          "maxLength": 24
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "authProvider", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Complete player profile, theme preferences, points, streaks, badges, per-game stats, and recent match summaries.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["classic-midnight", "neon-cyberpunk", "minimalist-paper", "walnut-woodcraft", "emerald-casino"],
+          "maxLength": 32
+        },
+        "aiDifficulty": {
+          "type": "string",
+          "enum": ["Easy", "Medium", "Hard", "Impossible"],
+          "maxLength": 16
+        },
+        "points": {
+          "type": "number"
+        },
+        "dailyStreak": {
+          "type": "number"
+        },
+        "lastChallengeDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "loginStreak": {
+          "type": "number"
+        },
+        "bestLoginStreak": {
+          "type": "number"
+        },
+        "lastLoginDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "totalLoginDays": {
+          "type": "number"
+        },
+        "lastLoginBonus": {
+          "type": "object"
+        },
+        "completedChallengeIds": {
+          "type": "array"
+        },
+        "seenGuideIds": {
+          "type": "array"
+        },
+        "unlockedBadges": {
+          "type": "array"
+        },
+        "stats": {
+          "type": "object"
+        },
+        "globalStats": {
+          "type": "object"
+        },
+        "recentGames": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "avatar",
+        "soundEnabled",
+        "theme",
+        "aiDifficulty",
+        "points",
+        "dailyStreak",
+        "lastChallengeDate",
+        "loginStreak",
+        "bestLoginStreak",
+        "lastLoginDate",
+        "totalLoginDays",
+        "completedChallengeIds",
+        "seenGuideIds",
+        "unlockedBadges",
+        "stats",
+        "globalStats",
+        "recentGames",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Individual recorded game match with move summary and timing metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "gameName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "result": {
+          "type": "string",
+          "enum": ["win", "loss", "draw"],
+          "maxLength": 10
+        },
+        "turns": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "number"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Medium", "Hard", "Impossible"],
+          "maxLength": 16
+        },
+        "moveHistorySummary": {
+          "type": "array"
+        },
+        "playedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "gameId",
+        "gameName",
+        "result",
+        "turns",
+        "durationSeconds",
+        "moveHistorySummary",
+        "playedAt",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII player ranking entry for the global BoardBeacon leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "points": {
+          "type": "number"
+        },
+        "gamesPlayed": {
+          "type": "number"
+        },
+        "gamesWon": {
+          "type": "number"
+        },
+        "bestStreak": {
+          "type": "number"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "avatar",
+        "points",
+        "gamesPlayed",
+        "gamesWon",
+        "bestStreak",
+        "isPublic",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAnchor" },
+      "description": "Root user ownership anchor document."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Isolated private PII details for the authenticated user."
+    },
+    "/users/{userId}/progress/{docId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "User profile settings, game stats, streaks, badges, and progress."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Detailed recorded match logs for the user."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII ranking summaries for verified players."
+    }
+  }
+}

@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
-import { ArrowLeft, Trophy, Award, Flame, RotateCcw, Trash2, Edit2, Check, Sparkles, Star, Palette, CheckCircle2, Calendar, Gift } from 'lucide-react';
+import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
@@ -15,7 +15,7 @@ interface ProfilePageProps {
 const AVATAR_OPTIONS = ['🎲', '♟️', '👑', '🚀', '🔥', '🎯', '🦁', '⭐'];
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteRequest }) => {
-  const { user, updateUsername, updateAvatar, updateTheme } = useContext(AuthContext);
+  const { user, accountDetails, updateUsername, updateAvatar, updateTheme, signOutUser } = useContext(AuthContext);
   const { theme, setTheme, availableThemes } = useContext(ThemeContext);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
@@ -133,8 +133,28 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
               </>
             )}
           </div>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+            {(accountDetails?.email || user.email) && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 bg-slate-950/70 border border-slate-800 px-2.5 py-1 rounded-lg">
+                <Mail className="w-3 h-3 text-cyan-400" />
+                <span>{accountDetails?.email || user.email}</span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
+              <ShieldCheck className="w-3 h-3" />
+              <span>Verified {accountDetails?.role || 'Player'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Sign Out</span>
+            </button>
+          </div>
           <p className="text-xs text-slate-400">
-            Recorded board game matches, daily challenge victories, and unlocked honors.
+            Cloud-synced board game matches, daily challenge victories, and unlocked honors.
           </p>
 
           {/* Quick Stat Badges */}

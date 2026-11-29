@@ -1,22 +1,95 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
+import { fetchLeaderboard } from '../services/firestoreService';
 import { ArrowLeft, Trophy, Medal, Award, Flame } from 'lucide-react';
 
 interface LeaderboardProps {
   onBack: () => void;
 }
 
+interface RankedRow {
+  id: string;
+  rank: number;
+  name: string;
+  wins: number;
+  winRate: number;
+  streak: number;
+  avatar: string;
+  points: number;
+  isCurrent?: boolean;
+}
+
 export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
   const { user } = useContext(AuthContext);
+  const [cloudPlayers, setCloudPlayers] = useState<RankedRow[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Leaderboard mock ranking with current user integrated
-  const players = [
-    { rank: 1, name: 'Grandmaster Kai', wins: 42, winRate: 88, streak: 12, avatar: '👑' },
-    { rank: 2, name: 'TacticsNova', wins: 35, winRate: 79, streak: 8, avatar: '⚡' },
-    { rank: 3, name: user.username, wins: user.globalStats.gamesWon, winRate: user.globalStats.gamesPlayed > 0 ? Math.round((user.globalStats.gamesWon / user.globalStats.gamesPlayed) * 100) : 0, streak: user.globalStats.bestStreak, avatar: user.avatar || '🎲', isCurrent: true },
-    { rank: 4, name: 'BishopCheck', wins: 18, winRate: 64, streak: 4, avatar: '♟️' },
-    { rank: 5, name: 'ConnectKing', wins: 14, winRate: 58, streak: 3, avatar: '🎯' },
-  ].sort((a, b) => b.wins - a.wins).map((p, idx) => ({ ...p, rank: idx + 1 }));
+  useEffect(() => {
+    let active = true;
+    fetchLeaderboard()
+      .then((entries) => {
+        if (!active) return;
+        const rows: RankedRow[] = entries.map((e) => ({
+          id: e.uid,
+          rank: 0,
+          name: e.username,
+          wins: e.gamesWon,
+          winRate:
+            e.gamesPlayed > 0 ? Math.round((e.gamesWon / e.gamesPlayed) * 100) : 0,
+          streak: e.bestStreak,
+          avatar: e.avatar || '🎲',
+          points: e.points,
+          isCurrent: e.uid === user.id,
+        }));
+        setCloudPlayers(rows);
+      })
+      .catch((err) => {
+        console.error('Failed to fetch leaderboard:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.id]);
+
+  const currentUserRow: RankedRow = {
+    id: user.id,
+    rank: 0,
+    name: user.username,
+    wins: user.globalStats.gamesWon,
+    winRate:
+      user.globalStats.gamesPlayed > 0
+        ? Math.round((user.globalStats.gamesWon / user.globalStats.gamesPlayed) * 100)
+        : 0,
+    streak: user.globalStats.bestStreak,
+    avatar: user.avatar || '🎲',
+    points: user.points || 0,
+    isCurrent: true,
+  };
+
+  // Merge live user row with cloud players (and benchmark rivals if few players registered yet)
+  const mergedMap = new Map<string, RankedRow>();
+  cloudPlayers.forEach((p) => mergedMap.set(p.id, p));
+  mergedMap.set(user.id, currentUserRow);
+
+  const fallbackRivals: RankedRow[] = [
+    { id: 'npc_kai', rank: 0, name: 'Grandmaster Kai', wins: 42, winRate: 88, streak: 12, avatar: '👑', points: 2400 },
+    { id: 'npc_nova', rank: 0, name: 'TacticsNova', wins: 35, winRate: 79, streak: 8, avatar: '⚡', points: 1850 },
+    { id: 'npc_bishop', rank: 0, name: 'BishopCheck', wins: 18, winRate: 64, streak: 4, avatar: '♟️', points: 920 },
+  ];
+
+  const combined = Array.from(mergedMap.values());
+  if (combined.length < 4) {
+    fallbackRivals.forEach((r) => {
+      if (!mergedMap.has(r.id)) combined.push(r);
+    });
+  }
+
+  const players = combined
+    .sort((a, b) => b.wins - a.wins || b.points - a.points)
+    .map((p, idx) => ({ ...p, rank: idx + 1 }));
 
   return (
     <div className="w-full flex flex-col gap-6 animate-fade-in pb-12">
@@ -43,11 +116,15 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
           <span className="col-span-2 text-right">Streak</span>
         </div>
 
-        <div className="flex flex-col gap-2">
-          {players.map((p) => {
-            return (
+        {loading ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            Loading live leaderboard rankings...
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {players.map((p) => (
               <div
-                key={p.name}
+                key={p.id}
                 className={`grid grid-cols-12 items-center px-4 py-3 rounded-2xl border text-xs transition-colors ${
                   p.isCurrent
                     ? 'bg-[var(--theme-accent-primary)]/15 border-[var(--theme-accent-primary)]/40 text-[var(--theme-text-primary)] font-semibold'
@@ -89,9 +166,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
                   <span>{p.streak}</span>
                 </div>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

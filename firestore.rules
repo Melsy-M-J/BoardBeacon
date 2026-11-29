@@ -1,0 +1,315 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn() && isVerified() && request.auth.uid == userId;
+    }
+
+    function hasValidParentUserAfter(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)) &&
+        getAfter(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserAnchor(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.role is string
+        && data.role == 'player'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'authProvider', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'authProvider', 'emailVerified', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.authProvider is string
+        && data.authProvider in ['password', 'google']
+        && data.emailVerified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStatsMap(m) {
+      return m is map
+        && m.keys().hasAll(['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'])
+        && m.keys().hasOnly(['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'])
+        && m.gamesPlayed is number && m.gamesPlayed >= 0
+        && m.gamesWon is number && m.gamesWon >= 0
+        && m.gamesLost is number && m.gamesLost >= 0
+        && m.gamesDrawn is number && m.gamesDrawn >= 0
+        && m.winStreak is number && m.winStreak >= 0
+        && m.bestStreak is number && m.bestStreak >= 0;
+    }
+
+    function isValidLoginBonus(b) {
+      return b is map
+        && b.keys().hasAll(['date', 'pointsAwarded', 'streakDay'])
+        && b.keys().hasOnly(['date', 'pointsAwarded', 'streakDay'])
+        && b.date is string && b.date.size() <= 20
+        && b.pointsAwarded is number && b.pointsAwarded >= 0
+        && b.streakDay is number && b.streakDay >= 0;
+    }
+
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
+          'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+          'bestLoginStreak', 'lastLoginDate', 'totalLoginDays',
+          'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+          'stats', 'globalStats', 'recentGames', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
+          'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+          'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+          'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+          'stats', 'globalStats', 'recentGames', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 16
+        && data.soundEnabled is bool
+        && data.theme is string
+        && data.theme.size() <= 32
+        && data.theme in ['classic-midnight', 'neon-cyberpunk', 'minimalist-paper', 'walnut-woodcraft', 'emerald-casino']
+        && data.aiDifficulty is string
+        && data.aiDifficulty.size() <= 16
+        && data.aiDifficulty in ['Easy', 'Medium', 'Hard', 'Impossible']
+        && data.points is number && data.points >= 0
+        && data.dailyStreak is number && data.dailyStreak >= 0
+        && data.lastChallengeDate is string && data.lastChallengeDate.size() <= 20
+        && data.loginStreak is number && data.loginStreak >= 0
+        && data.bestLoginStreak is number && data.bestLoginStreak >= 0
+        && data.lastLoginDate is string && data.lastLoginDate.size() <= 20
+        && data.totalLoginDays is number && data.totalLoginDays >= 0
+        && (!('lastLoginBonus' in data) || isValidLoginBonus(data.lastLoginBonus))
+        && data.completedChallengeIds is list
+        && data.completedChallengeIds.size() <= 500
+        && (data.completedChallengeIds.size() == 0 || (data.completedChallengeIds[0] is string && data.completedChallengeIds[0].size() <= 128))
+        && data.seenGuideIds is list
+        && data.seenGuideIds.size() <= 30
+        && (data.seenGuideIds.size() == 0 || (data.seenGuideIds[0] is string && data.seenGuideIds[0].size() <= 64))
+        && data.unlockedBadges is list
+        && data.unlockedBadges.size() <= 100
+        && (data.unlockedBadges.size() == 0 || (data.unlockedBadges[0] is map && data.unlockedBadges[0].id is string && data.unlockedBadges[0].id.size() <= 64))
+        && data.stats is map
+        && data.stats.keys().size() <= 15
+        && isValidStatsMap(data.globalStats)
+        && data.recentGames is list
+        && data.recentGames.size() <= 20
+        && (data.recentGames.size() == 0 || (data.recentGames[0] is map && data.recentGames[0].id is string && data.recentGames[0].id.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, userId, matchId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'gameId', 'gameName', 'result', 'turns',
+          'durationSeconds', 'moveHistorySummary', 'playedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'gameId', 'gameName', 'result', 'turns',
+          'durationSeconds', 'difficulty', 'moveHistorySummary', 'playedAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == matchId
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 32
+        && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 64
+        && data.result is string && data.result.size() <= 10 && data.result in ['win', 'loss', 'draw']
+        && data.turns is number && data.turns >= 0
+        && data.durationSeconds is number && data.durationSeconds >= 0
+        && (!('difficulty' in data) || (data.difficulty is string && data.difficulty.size() <= 16 && data.difficulty in ['Easy', 'Medium', 'Hard', 'Impossible']))
+        && data.moveHistorySummary is list
+        && data.moveHistorySummary.size() <= 300
+        && (data.moveHistorySummary.size() == 0 || (data.moveHistorySummary[0] is string && data.moveHistorySummary[0].size() <= 256))
+        && data.playedAt is number && data.playedAt > 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'avatar', 'points', 'gamesPlayed',
+          'gamesWon', 'bestStreak', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'avatar', 'points', 'gamesPlayed',
+          'gamesWon', 'bestStreak', 'isPublic', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 16
+        && data.points is number && data.points >= 0
+        && data.gamesPlayed is number && data.gamesPlayed >= 0
+        && data.gamesWon is number && data.gamesWon >= 0
+        && data.bestStreak is number && data.bestStreak >= 0
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAnchor(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAnchor(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Strictly isolated PII details
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'account' && isVerifiedOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'account'
+          && isVerifiedOwner(userId)
+          && isValidPrivateAccount(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUserAfter(userId);
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'account'
+          && isVerifiedOwner(userId)
+          && isValidPrivateAccount(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'account' && isVerifiedOwner(userId);
+      }
+
+      // Full user profile, preferences, streaks, badges, stats, and recent match summary
+      match /progress/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isVerifiedOwner(userId)
+          && isValidUserProgress(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && hasValidParentUserAfter(userId);
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isVerifiedOwner(userId)
+          && isValidUserProgress(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && (
+            // Action 1: Customize profile & preferences
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds', 'updatedAt']) ||
+            // Action 2: Record match, daily challenge, login streak, or achievement progress
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+              'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+              'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+              'stats', 'globalStats', 'recentGames', 'updatedAt'
+            ]) ||
+            // Action 3: Full account progress reset
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+              'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+              'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+              'stats', 'globalStats', 'recentGames', 'theme', 'soundEnabled', 'aiDifficulty', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+      }
+
+      // Detailed recorded matches subcollection
+      match /matches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(matchId)
+          && isVerifiedOwner(userId)
+          && isValidMatchRecord(incoming(), userId, matchId)
+          && incoming().createdAt == request.time
+          && hasValidParentUser(userId);
+        allow delete: if isValidId(userId) && isValidId(matchId) && isVerifiedOwner(userId);
+      }
+    }
+
+    // Public non-PII Leaderboard Rankings
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && isVerified() && (existing().isPublic == true || isOwner(userId));
+      allow list: if isSignedIn() && isVerified() && existing().isPublic == true;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'avatar', 'points', 'gamesPlayed', 'gamesWon', 'bestStreak', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+    }
+  }
+}

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
+import { AuthContext } from '../../contexts/AuthContext';
 import {
   ArrowLeft,
   RotateCcw,
@@ -72,33 +73,22 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
     copyTranscriptToClipboard,
   } = recorder;
 
+  const { user, markGuideSeen } = useContext(AuthContext);
   const gameGuide = gameId ? GAME_GUIDES[gameId as GameId] : undefined;
 
   useEffect(() => {
     if (!gameGuide) return;
-    try {
-      const raw = localStorage.getItem('boardbeacon_seen_guides');
-      const seen: string[] = raw ? JSON.parse(raw) : [];
-      if (!seen.includes(gameGuide.gameId)) {
-        setIsFirstTimeGuide(true);
-        setShowGuideModal(true);
-      }
-    } catch {}
-  }, [gameGuide?.gameId]);
+    const seen = user.seenGuideIds || [];
+    if (!seen.includes(gameGuide.gameId)) {
+      setIsFirstTimeGuide(true);
+      setShowGuideModal(true);
+    }
+  }, [gameGuide?.gameId, user.seenGuideIds]);
 
   const handleCloseGuide = () => {
     setShowGuideModal(false);
     if (!gameGuide) return;
-    try {
-      const raw = localStorage.getItem('boardbeacon_seen_guides');
-      const seen: string[] = raw ? JSON.parse(raw) : [];
-      if (!seen.includes(gameGuide.gameId)) {
-        localStorage.setItem(
-          'boardbeacon_seen_guides',
-          JSON.stringify([...seen, gameGuide.gameId])
-        );
-      }
-    } catch {}
+    markGuideSeen(gameGuide.gameId);
   };
 
   const handleOpenGuideManually = () => {

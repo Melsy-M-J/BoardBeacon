@@ -16,7 +16,9 @@ import Leaderboard from './components/Leaderboard';
 import ChallengesHub from './components/challenges/ChallengesHub';
 import DailyChallengeView from './components/challenges/DailyChallengeView';
 import AuthModal from './components/auth/AuthModal';
+import AuthPage from './components/auth/AuthPage';
 import ConfirmationModal from './components/ConfirmationModal';
+import ErrorBoundary from './components/ErrorBoundary';
 import { AuthContext, AuthProvider } from './contexts/AuthContext';
 import { GameAudioContext, AudioProvider } from './contexts/AudioContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -35,33 +37,47 @@ import {
 type View = 'lobby' | 'challenges' | 'profile' | 'leaderboard';
 
 const AppContent: React.FC = () => {
+  const {
+    user,
+    authStatus,
+    isAuthModalOpen,
+    deleteAccount,
+    updateAiDifficulty,
+  } = useContext(AuthContext);
+
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
   const [selectedChallenge, setSelectedChallenge] = useState<DailyChallenge | null>(null);
   const [currentView, setCurrentView] = useState<View>('lobby');
-  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => {
-    try {
-      const saved = localStorage.getItem('boardbeacon_ai_difficulty');
-      if (saved && ['Easy', 'Medium', 'Hard', 'Impossible'].includes(saved)) {
-        return saved as AIDifficulty;
-      }
-    } catch {}
-    return 'Medium';
-  });
+  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(
+    user.aiDifficulty || 'Medium'
+  );
+
+  useEffect(() => {
+    if (user.aiDifficulty) {
+      setAiDifficulty(user.aiDifficulty);
+    }
+  }, [user.aiDifficulty]);
+
+  // Reset navigation when signing out
+  useEffect(() => {
+    if (authStatus !== 'authorized') {
+      setSelectedGameId(null);
+      setSelectedChallenge(null);
+      setCurrentView('lobby');
+    }
+  }, [authStatus]);
 
   const handleSetAiDifficulty = (diff: AIDifficulty) => {
     setAiDifficulty(diff);
-    try {
-      localStorage.setItem('boardbeacon_ai_difficulty', diff);
-    } catch {}
+    updateAiDifficulty(diff);
   };
 
-  const { user, isAuthModalOpen, deleteAccount } = useContext(AuthContext);
   const { playLobbyMusic, playGameMusic, stopMusic, userHasInteracted, setUserHasInteracted } =
     useContext(GameAudioContext);
   const [isDeleteModalOpen, setDeleteModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!userHasInteracted || !user?.soundEnabled) {
+    if (authStatus !== 'authorized' || !userHasInteracted || !user?.soundEnabled) {
       stopMusic();
       return;
     }
@@ -74,6 +90,7 @@ const AppContent: React.FC = () => {
 
     return () => stopMusic();
   }, [
+    authStatus,
     selectedGameId,
     selectedChallenge,
     userHasInteracted,
@@ -98,7 +115,7 @@ const AppContent: React.FC = () => {
         id: 'checkers',
         name: 'Checkers',
         description:
-          "Capture all opponent pieces with diagonal moves, jumping captures, kings, and replay review.",
+          'Capture all opponent pieces with diagonal moves, jumping captures, kings, and replay review.',
         category: 'Strategy',
         component: CheckersGame,
         icon: CheckersIcon,
@@ -170,6 +187,28 @@ const AppContent: React.FC = () => {
     []
   );
 
+  const selectedGame = useMemo(
+    () => GAMES.find((game) => game.id === selectedGameId),
+    [selectedGameId, GAMES]
+  );
+
+  if (authStatus === 'loading') {
+    return (
+      <div className="min-h-screen bg-[#071122] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-400 to-emerald-400 text-slate-950 flex items-center justify-center font-black text-2xl shadow-lg animate-pulse">
+          ♟
+        </div>
+        <p className="text-xs font-semibold text-slate-400 tracking-wide">
+          Checking authorization & loading your profile...
+        </p>
+      </div>
+    );
+  }
+
+  if (authStatus === 'unauthenticated' || authStatus === 'unverified') {
+    return <AuthPage />;
+  }
+
   const handleSelectGame = (gameId: GameId) => {
     setSelectedChallenge(null);
     setSelectedGameId(gameId);
@@ -197,13 +236,7 @@ const AppContent: React.FC = () => {
     setCurrentView('lobby');
   };
 
-  const selectedGame = useMemo(
-    () => GAMES.find((game) => game.id === selectedGameId),
-    [selectedGameId, GAMES]
-  );
-
   const renderContent = () => {
-    // If a Daily Challenge puzzle is active
     if (selectedChallenge) {
       return (
         <DailyChallengeView
@@ -213,7 +246,6 @@ const AppContent: React.FC = () => {
       );
     }
 
-    // If a standard game is active
     if (selectedGame) {
       return React.createElement(selectedGame.component, {
         onBackToLobby: handleBackToLobby,
@@ -222,7 +254,6 @@ const AppContent: React.FC = () => {
       });
     }
 
-    // Main views
     switch (currentView) {
       case 'challenges':
         return (
@@ -269,13 +300,22 @@ const AppContent: React.FC = () => {
         onClose={() => setDeleteModalOpen(false)}
         onConfirm={handleDeleteConfirm}
         title="Reset Game Data"
-        message="Are you sure you want to permanently reset your profile and match history? All your recorded matches and challenge badges will be cleared."
+        message="Are you sure you want to permanently reset your profile progress and match history in the database? All recorded matches, stats, and earned badges will be cleared."
       />
-      <Header currentView={currentView} setView={(v) => { setSelectedGameId(null); setSelectedChallenge(null); setCurrentView(v); }} />
+      <Header
+        currentView={currentView}
+        setView={(v) => {
+          setSelectedGameId(null);
+          setSelectedChallenge(null);
+          setCurrentView(v);
+        }}
+      />
       <main className="w-full max-w-5xl mt-20">{renderContent()}</main>
       <footer className="text-center text-slate-500 mt-12 text-xs flex flex-col gap-1 pb-4">
         <div>BoardBeacon · Classic Board Games & Daily Challenges with Move Replay</div>
-        <div className="text-slate-600">Earn Daily Points, Badges, and Conquer Tactical Puzzles</div>
+        <div className="text-slate-600">
+          Cloud-Synced Profiles, Verified Accounts & Tactical Leaderboards
+        </div>
       </footer>
     </div>
   );
@@ -283,13 +323,15 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <AuthProvider>
-      <ThemeProvider>
-        <AudioProvider>
-          <AppContent />
-        </AudioProvider>
-      </ThemeProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ThemeProvider>
+          <AudioProvider>
+            <AppContent />
+          </AudioProvider>
+        </ThemeProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 };
 
