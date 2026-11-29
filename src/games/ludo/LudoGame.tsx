@@ -6,19 +6,19 @@ import { GameAudioContext } from '../../contexts/AudioContext';
 import { AuthContext } from '../../contexts/AuthContext';
 import { Dices, Star, Shield, Crown, Sparkles } from 'lucide-react';
 
-// Ludo track geometry on 9x9 grid:
-// Each token progresses from:
-//   -1        = Home Yard (needs a roll of 6 to enter onto pos 0)
-//   0 .. 26   = 27-step journey along the 28-cell shared perimeter track
-//   27 .. 29  = 3-cell private colored Home Stretch (safe from capture)
-//   30        = Center HOME (exact roll required to finish!)
-const FINISH_POS = 30;
-const PERIMETER_LEN = 28;
-const SAFE_TRACK_INDICES = new Set([1, 8, 15, 22]); // Start squares (1, 15) + opposing Stars (8, 22)
+// Classic 15x15 Ludo track geometry:
+//   -1        = Home Yard (needs a roll of 6 to deploy onto pos 0)
+//   0 .. 50   = 51-step journey along the 52-cell shared clockwise perimeter track
+//   51 .. 55  = 5-cell private colored Home Stretch (safe from capture)
+//   56        = Center HOME (exact roll required to finish!)
+const FINISH_POS = 56;
+const PERIMETER_LEN = 52;
+// Standard 15x15 safe squares: 4 player start squares (1, 14, 27, 40) + 4 star squares (9, 22, 35, 48)
+const SAFE_TRACK_INDICES = new Set([1, 9, 14, 22, 27, 35, 40, 48]);
 
 interface LudoState {
-  playerTokens: number[]; // 4 tokens, -1 (yard) | 0..29 | 30 (home)
-  aiTokens: number[];     // 4 tokens, -1 (yard) | 0..29 | 30 (home)
+  playerTokens: number[]; // 4 tokens, -1 (yard) | 0..55 | 56 (home)
+  aiTokens: number[];     // 4 tokens, -1 (yard) | 0..55 | 56 (home)
   lastRoll: number;
   consecutiveSixes: number;
 }
@@ -30,43 +30,47 @@ const initialLudo: LudoState = {
   consecutiveSixes: 0,
 };
 
-// Map (r, c) on the 9x9 grid to shared perimeter track index 0..27
+// Precompute 52-cell clockwise perimeter coordinates (r, c) on the 15x15 grid
+const PERIMETER_COORDS: Array<[number, number]> = [
+  // Left arm top row (c: 0..5, r: 6)
+  [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
+  // Top arm left col (r: 5..0, c: 6)
+  [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6],
+  // Top edge (c: 7..8, r: 0)
+  [0, 7], [0, 8],
+  // Top arm right col (r: 1..5, c: 8)
+  [1, 8], [2, 8], [3, 8], [4, 8], [5, 8],
+  // Right arm top row (c: 9..14, r: 6)
+  [6, 9], [6, 10], [6, 11], [6, 12], [6, 13], [6, 14],
+  // Right edge (r: 7..8, c: 14)
+  [7, 14], [8, 14],
+  // Right arm bottom row (c: 13..9, r: 8)
+  [8, 13], [8, 12], [8, 11], [8, 10], [8, 9],
+  // Bottom arm right col (r: 9..14, c: 8)
+  [9, 8], [10, 8], [11, 8], [12, 8], [13, 8], [14, 8],
+  // Bottom edge (c: 7..6, r: 14)
+  [14, 7], [14, 6],
+  // Bottom arm left col (r: 13..9, c: 6)
+  [13, 6], [12, 6], [11, 6], [10, 6], [9, 6],
+  // Left arm bottom row (c: 5..0, r: 8)
+  [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0],
+  // Left edge (r: 7, c: 0)
+  [7, 0],
+];
+
+const COORD_TO_TRACK_INDEX = new Map<string, number>(
+  PERIMETER_COORDS.map(([r, c], idx) => [`${r}-${c}`, idx])
+);
+
 function getCellTrackIndex(r: number, c: number): number | null {
-  if (r === 3 && c === 0) return 0;
-  if (r === 3 && c === 1) return 1;
-  if (r === 3 && c === 2) return 2;
-  if (r === 2 && c === 3) return 3;
-  if (r === 1 && c === 3) return 4;
-  if (r === 0 && c === 3) return 5;
-  if (r === 0 && c === 4) return 6;
-  if (r === 0 && c === 5) return 7;
-  if (r === 1 && c === 5) return 8;
-  if (r === 2 && c === 5) return 9;
-  if (r === 3 && c === 6) return 10;
-  if (r === 3 && c === 7) return 11;
-  if (r === 3 && c === 8) return 12;
-  if (r === 4 && c === 8) return 13;
-  if (r === 5 && c === 8) return 14;
-  if (r === 5 && c === 7) return 15;
-  if (r === 5 && c === 6) return 16;
-  if (r === 6 && c === 5) return 17;
-  if (r === 7 && c === 5) return 18;
-  if (r === 8 && c === 5) return 19;
-  if (r === 8 && c === 4) return 20;
-  if (r === 8 && c === 3) return 21;
-  if (r === 7 && c === 3) return 22;
-  if (r === 6 && c === 3) return 23;
-  if (r === 5 && c === 2) return 24;
-  if (r === 5 && c === 1) return 25;
-  if (r === 5 && c === 0) return 26;
-  if (r === 4 && c === 0) return 27;
-  return null;
+  const idx = COORD_TO_TRACK_INDEX.get(`${r}-${c}`);
+  return idx !== undefined ? idx : null;
 }
 
-// Convert player/ai token position (0..26) to shared perimeter cell index (0..27)
+// Convert player/ai token position (0..50) to shared perimeter cell index (0..51)
 function toSharedTrackIndex(pos: number, isPlayer: boolean): number | null {
-  if (pos < 0 || pos > 26) return null;
-  const offset = isPlayer ? 1 : 15;
+  if (pos < 0 || pos > 50) return null;
+  const offset = isPlayer ? 1 : 27; // Player starts at [6,1]=1, AI starts at [8,13]=27
   return (pos + offset) % PERIMETER_LEN;
 }
 
@@ -93,7 +97,7 @@ function getMovableTokenIndices(tokens: number[], roll: number): number[] {
 function formatPosLabel(pos: number): string {
   if (pos === -1) return 'Yard';
   if (pos === FINISH_POS) return 'HOME';
-  if (pos >= 27) return `Home Lane ${pos - 26}`;
+  if (pos >= 51) return `Home Lane ${pos - 50}`;
   return `Step ${pos + 1}`;
 }
 
@@ -110,7 +114,9 @@ export const LudoGame: React.FC<GameComponentProps> = ({
   const [turn, setTurn] = useState<'player' | 'ai'>('player');
   const [phase, setPhase] = useState<'need_roll' | 'rolling' | 'select_token'>('need_roll');
   const [pendingRoll, setPendingRoll] = useState<number>(0);
-  const [statusMessage, setStatusMessage] = useState<string>('Roll the dice! Need a 6 to leave your Yard.');
+  const [statusMessage, setStatusMessage] = useState<string>(
+    'Roll the dice! Need a 6 to leave your Yard.'
+  );
 
   const recorder = useMoveRecorder<LudoState>({
     gameId: 'ludo',
@@ -148,14 +154,14 @@ export const LudoGame: React.FC<GameComponentProps> = ({
 
       ownTokens[tokenIdx] = newPos;
 
-      // Check capture on shared perimeter track (pos 0..26, non-safe cells)
+      // Check capture on shared perimeter track (pos 0..50, non-safe cells)
       let capturedOpponent = false;
       const landedTrack = toSharedTrackIndex(newPos, isPlayer);
       if (landedTrack !== null && !SAFE_TRACK_INDICES.has(landedTrack)) {
         for (let j = 0; j < oppTokens.length; j++) {
           const oppTrack = toSharedTrackIndex(oppTokens[j], !isPlayer);
           if (oppTrack === landedTrack) {
-            oppTokens[j] = -1; // Send captured opponent token back to its Yard!
+            oppTokens[j] = -1; // Send captured opponent token back to its Yard
             capturedOpponent = true;
           }
         }
@@ -213,10 +219,13 @@ export const LudoGame: React.FC<GameComponentProps> = ({
         action: actionTag,
         description: desc,
         boardSnapshot: newState,
-        highlightCells: landedTrack !== null ? [{ index: landedTrack, type: capturedOpponent ? 'captured' : 'to' }] : [],
+        highlightCells:
+          landedTrack !== null
+            ? [{ index: landedTrack, type: capturedOpponent ? 'captured' : 'to' }]
+            : [],
       });
 
-      // Check win condition (all 4 tokens at HOME = 30)
+      // Check win condition (all 4 tokens at HOME = 56)
       if (ownTokens.every((p) => p >= FINISH_POS)) {
         recorder.finishGame({
           winner: isPlayer ? 'player1' : 'ai',
@@ -272,7 +281,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
     setTimeout(() => {
       const roll = rollDice();
 
-      // Standard Ludo rule: 3 consecutive 6s forfeits turn!
+      // Standard Ludo rule: 3 consecutive 6s forfeits turn
       if (roll === 6 && gameState.consecutiveSixes >= 2) {
         const forfeitedState: LudoState = {
           ...gameState,
@@ -328,7 +337,6 @@ export const LudoGame: React.FC<GameComponentProps> = ({
         return;
       }
 
-      // Update roll display and let player select token (or auto-move if only 1 legal move? Let's highlight and allow click, or if multiple identical positions like all -1, pick cleanly — even better, if all movable tokens are in the exact same position, e.g., all 4 in Yard, or only 1 movable token exists, we can still highlight or let them click, OR auto-move when there's strictly 1 distinct choice? Actually letting the player click highlighted tokens directly on board OR dock makes rules super tangible, AND if all movable tokens are identical in Yard we can let clicking any yard token/button move it!).
       setGameState((prev) => ({ ...prev, lastRoll: roll }));
       setPendingRoll(roll);
       setPhase('select_token');
@@ -416,7 +424,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
           for (const idx of movable) {
             const cur = gameState.aiTokens[idx];
             const next = getTargetPos(cur, roll)!;
-            let score = next; // prefer advancing forward
+            let score = next;
 
             if (next === FINISH_POS) score += 200; // exact HOME
             const nextTrack = toSharedTrackIndex(next, false);
@@ -425,13 +433,13 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                 const hitsPlayer = gameState.playerTokens.some(
                   (pt) => toSharedTrackIndex(pt, true) === nextTrack
                 );
-                if (hitsPlayer) score += 160; // capture!
+                if (hitsPlayer) score += 160; // capture opponent
               } else {
-                score += 40; // land on safe square
+                score += 40; // safe star square
               }
             }
-            if (cur === -1 && roll === 6) score += 90; // deploy new token from yard
-            if (next >= 27 && cur < 27) score += 65; // enter safe home lane
+            if (cur === -1 && roll === 6) score += 90; // deploy from yard
+            if (next >= 51 && cur < 51) score += 65; // enter safe home lane
 
             if (difficulty === 'Medium') {
               score += Math.random() * 25;
@@ -481,10 +489,10 @@ export const LudoGame: React.FC<GameComponentProps> = ({
       isAiTurn={turn === 'ai' && !recorder.isGameOver && !recorder.isReviewMode}
       difficulty={difficulty}
     >
-      <div className="flex flex-col items-center gap-4 w-full max-w-lg">
+      <div className="flex flex-col items-center gap-4 w-full max-w-xl">
         {/* Dice & Turn Controller */}
         {!recorder.isReviewMode && !recorder.isGameOver && (
-          <div className="w-full max-w-[min(88vw,440px)] flex flex-col gap-2.5 bg-slate-900/90 p-3.5 rounded-2xl border border-slate-700 shadow-lg">
+          <div className="w-full max-w-[min(92vw,520px)] flex flex-col gap-2.5 bg-slate-900/90 p-3.5 rounded-2xl border border-slate-700 shadow-lg">
             <div className="flex items-center justify-between gap-3">
               <button
                 onClick={handlePlayerRoll}
@@ -520,7 +528,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Select token to move +{pendingRoll}:</span>
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {movablePlayerIndices.map((idx) => {
                     const pos = gameState.playerTokens[idx];
                     const nextPos = getTargetPos(pos, pendingRoll)!;
@@ -540,60 +548,70 @@ export const LudoGame: React.FC<GameComponentProps> = ({
           </div>
         )}
 
-        {/* Ludo Board - Symmetric 9x9 Grid */}
+        {/* Classic 15x15 Ludo Board - Strictly Square */}
         <div
           style={{
             backgroundColor: 'var(--theme-board-casing, #091322)',
             borderColor: 'var(--theme-board-border, #1e293b)',
           }}
-          className="w-full max-w-[min(88vw,440px)] aspect-square p-2 sm:p-3 rounded-3xl border shadow-2xl overflow-hidden flex items-center justify-center transition-colors"
+          className="w-full max-w-[min(92vw,520px)] aspect-square p-2 sm:p-2.5 rounded-3xl border shadow-2xl overflow-hidden flex items-center justify-center transition-colors"
         >
           <div
             style={{ backgroundColor: 'var(--theme-grid-bg, #020617)' }}
-            className="grid grid-cols-9 grid-rows-9 gap-1 p-1.5 sm:p-2 rounded-2xl w-full h-full aspect-square relative"
+            className="grid grid-cols-[repeat(15,minmax(0,1fr))] grid-rows-[repeat(15,minmax(0,1fr))] gap-[1.5px] sm:gap-0.5 p-1 sm:p-1.5 rounded-2xl w-full h-full aspect-square relative"
           >
-            {Array.from({ length: 9 }).map((_, r) =>
-              Array.from({ length: 9 }).map((_, c) => {
-                const isPlayerYard = r <= 2 && c <= 2; // Top-Left: You (Blue)
-                const isAiYard = r >= 6 && c >= 6;     // Bottom-Right: AI (Red)
-                const isTopRightCorner = r <= 2 && c >= 6;
-                const isBottomLeftCorner = r >= 6 && c <= 2;
-                const isCenterCore = r === 4 && c === 4;
+            {Array.from({ length: 15 }).map((_, r) =>
+              Array.from({ length: 15 }).map((_, c) => {
+                const isPlayerYard = r <= 5 && c <= 5;       // Top-Left 6x6: You (Blue)
+                const isTopRightYard = r <= 5 && c >= 9;     // Top-Right 6x6
+                const isBottomLeftYard = r >= 9 && c <= 5;   // Bottom-Left 6x6
+                const isAiYard = r >= 9 && c >= 9;           // Bottom-Right 6x6: AI (Red)
 
-                // Private Colored Home Stretches (pos 27, 28, 29)
+                const isCenterZone = r >= 6 && r <= 8 && c >= 6 && c <= 8;
+                const isCenterCore = r === 7 && c === 7;
+
+                // Private Colored Home Stretches (pos 51..55)
                 const playerHomeStep =
-                  r === 4 && c >= 1 && c <= 3 ? 26 + c : null; // (4,1)->27, (4,2)->28, (4,3)->29
+                  r === 7 && c >= 1 && c <= 5 ? 50 + c : null; // (7,1)->51 .. (7,5)->55
                 const aiHomeStep =
-                  r === 4 && c >= 5 && c <= 7 ? 26 + (8 - c) : null; // (4,7)->27, (4,6)->28, (4,5)->29
+                  r === 7 && c >= 9 && c <= 13 ? 50 + (14 - c) : null; // (7,13)->51 .. (7,9)->55
 
-                // Shared perimeter cell index 0..27
+                // Decorative unused top & bottom home columns
+                const isTopHomeLane = c === 7 && r >= 1 && r <= 5;
+                const isBottomHomeLane = c === 7 && r >= 9 && r <= 13;
+
+                // Shared perimeter cell index 0..51
                 const cellTrackIndex = getCellTrackIndex(r, c);
                 const isSafeCell =
                   cellTrackIndex !== null && SAFE_TRACK_INDICES.has(cellTrackIndex);
-                const isPlayerStart = cellTrackIndex === 1;
-                const isAiStart = cellTrackIndex === 15;
+                const isPlayerStart = cellTrackIndex === 1;  // (6, 1)
+                const isAiStart = cellTrackIndex === 27;     // (8, 13)
 
-                // Yard token slots inside the 3x3 yards
+                // Yard token slots inside the 6x6 corner yards
                 const yardSlotMap: Record<string, number> = {
-                  '0-0': 0, '0-2': 1, '2-0': 2, '2-2': 3, // Blue yard 4 corners
-                  '6-6': 0, '6-8': 1, '8-6': 2, '8-8': 3, // Red yard 4 corners
+                  '1-1': 0, '1-4': 1, '4-1': 2, '4-4': 3,       // Blue yard 4 token spots
+                  '10-10': 0, '10-13': 1, '13-10': 2, '13-13': 3, // Red yard 4 token spots
                 };
                 const slotKey = `${r}-${c}`;
                 const playerYardTokenIdx =
-                  isPlayerYard && yardSlotMap[slotKey] !== undefined && displayState.playerTokens[yardSlotMap[slotKey]] === -1
+                  isPlayerYard &&
+                  yardSlotMap[slotKey] !== undefined &&
+                  displayState.playerTokens[yardSlotMap[slotKey]] === -1
                     ? yardSlotMap[slotKey]
                     : null;
                 const aiYardTokenIdx =
-                  isAiYard && yardSlotMap[slotKey] !== undefined && displayState.aiTokens[yardSlotMap[slotKey]] === -1
+                  isAiYard &&
+                  yardSlotMap[slotKey] !== undefined &&
+                  displayState.aiTokens[yardSlotMap[slotKey]] === -1
                     ? yardSlotMap[slotKey]
                     : null;
 
-                // Active tokens on perimeter track or home stretch
+                // Active tokens on shared perimeter track or private home stretches
                 const playerTokenIndicesOnCell: number[] = [];
                 const aiTokenIndicesOnCell: number[] = [];
 
                 displayState.playerTokens.forEach((pos, idx) => {
-                  if (cellTrackIndex !== null && pos >= 0 && pos <= 26) {
+                  if (cellTrackIndex !== null && pos >= 0 && pos <= 50) {
                     if (toSharedTrackIndex(pos, true) === cellTrackIndex) {
                       playerTokenIndicesOnCell.push(idx);
                     }
@@ -603,7 +621,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                 });
 
                 displayState.aiTokens.forEach((pos, idx) => {
-                  if (cellTrackIndex !== null && pos >= 0 && pos <= 26) {
+                  if (cellTrackIndex !== null && pos >= 0 && pos <= 50) {
                     if (toSharedTrackIndex(pos, false) === cellTrackIndex) {
                       aiTokenIndicesOnCell.push(idx);
                     }
@@ -626,22 +644,38 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                     : playerTokenIndicesOnCell.find((idx) => movablePlayerIndices.includes(idx));
                 const isCellClickable = clickableTrackTokenIdx !== undefined;
 
-                // Inactive cross fillers (vertical col 4 top/bottom + center diagonal pockets)
-                const isTrackOrLane =
-                  cellTrackIndex !== null ||
-                  playerHomeStep !== null ||
-                  aiHomeStep !== null ||
-                  isCenterCore;
+                // Inner 2x2 yard sanctuary highlight
+                const isPlayerYardInner = r >= 1 && r <= 4 && c >= 1 && c <= 4;
+                const isAiYardInner = r >= 10 && r <= 13 && c >= 10 && c <= 13;
 
                 let cellBg = 'var(--theme-cell-dark, #0f172a)';
-                if (isPlayerYard) cellBg = 'rgba(6, 182, 212, 0.18)';
-                else if (isAiYard) cellBg = 'rgba(244, 63, 94, 0.18)';
-                else if (isTopRightCorner || isBottomLeftCorner) cellBg = 'rgba(15, 23, 42, 0.45)';
-                else if (isCenterCore) cellBg = 'var(--theme-accent-primary, #06b6d4)';
-                else if (playerHomeStep !== null || isPlayerStart) cellBg = 'rgba(6, 182, 212, 0.25)';
-                else if (aiHomeStep !== null || isAiStart) cellBg = 'rgba(244, 63, 94, 0.25)';
-                else if (isSafeCell) cellBg = 'rgba(245, 158, 11, 0.15)';
-                else if (!isTrackOrLane) cellBg = 'rgba(30, 41, 59, 0.35)';
+                if (isPlayerYard) {
+                  cellBg = isPlayerYardInner
+                    ? 'rgba(6, 182, 212, 0.12)'
+                    : 'rgba(6, 182, 212, 0.28)';
+                } else if (isAiYard) {
+                  cellBg = isAiYardInner
+                    ? 'rgba(244, 63, 94, 0.12)'
+                    : 'rgba(244, 63, 94, 0.28)';
+                } else if (isTopRightYard) {
+                  cellBg = 'rgba(16, 185, 129, 0.14)';
+                } else if (isBottomLeftYard) {
+                  cellBg = 'rgba(234, 179, 8, 0.14)';
+                } else if (isCenterCore) {
+                  cellBg = 'var(--theme-accent-primary, #06b6d4)';
+                } else if (isCenterZone) {
+                  cellBg = 'rgba(30, 41, 59, 0.75)';
+                } else if (playerHomeStep !== null || isPlayerStart) {
+                  cellBg = 'rgba(6, 182, 212, 0.28)';
+                } else if (aiHomeStep !== null || isAiStart) {
+                  cellBg = 'rgba(244, 63, 94, 0.28)';
+                } else if (isTopHomeLane) {
+                  cellBg = 'rgba(16, 185, 129, 0.15)';
+                } else if (isBottomHomeLane) {
+                  cellBg = 'rgba(234, 179, 8, 0.15)';
+                } else if (isSafeCell) {
+                  cellBg = 'rgba(245, 158, 11, 0.16)';
+                }
 
                 return (
                   <div
@@ -655,20 +689,20 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                       backgroundColor: cellBg,
                       borderColor: isCellClickable
                         ? '#22d3ee'
-                        : 'var(--theme-border-hairline, rgba(255,255,255,0.1))',
+                        : 'var(--theme-border-hairline, rgba(255,255,255,0.08))',
                     }}
-                    className={`aspect-square w-full h-full relative rounded-md flex items-center justify-center select-none overflow-hidden border transition-all ${
+                    className={`aspect-square w-full h-full relative rounded-[3px] sm:rounded flex items-center justify-center select-none overflow-hidden border transition-all ${
                       isCellClickable ? 'ring-2 ring-cyan-400 cursor-pointer animate-pulse z-10' : ''
                     }`}
                   >
                     {/* Yard Labels */}
-                    {isPlayerYard && r === 1 && c === 1 && (
-                      <span className="text-[9px] font-black font-mono text-cyan-300 tracking-wider">
+                    {isPlayerYard && r === 2 && c === 2 && (
+                      <span className="text-[7px] sm:text-[8px] font-black font-mono text-cyan-300">
                         YOU
                       </span>
                     )}
-                    {isAiYard && r === 7 && c === 7 && (
-                      <span className="text-[9px] font-black font-mono text-rose-300 tracking-wider">
+                    {isAiYard && r === 12 && c === 12 && (
+                      <span className="text-[7px] sm:text-[8px] font-black font-mono text-rose-300">
                         AI
                       </span>
                     )}
@@ -676,33 +710,42 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                     {/* Center HOME Core */}
                     {isCenterCore && (
                       <div className="flex flex-col items-center justify-center text-slate-950 leading-none">
-                        <Crown className="w-3.5 h-3.5 mb-0.5" />
-                        <span className="text-[7px] font-black uppercase">HOME</span>
+                        <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                         {(playerHomeCount > 0 || aiHomeCount > 0) && (
-                          <span className="text-[8px] font-mono font-bold mt-0.5">
+                          <span className="text-[7px] font-mono font-black">
                             {playerHomeCount}/{aiHomeCount}
                           </span>
                         )}
                       </div>
                     )}
 
-                    {/* Safe Star Square Marker */}
-                    {isSafeCell && playerTokenIndicesOnCell.length === 0 && aiTokenIndicesOnCell.length === 0 && (
-                      <Star
-                        className={`w-3 h-3 opacity-60 ${
-                          isPlayerStart
-                            ? 'text-cyan-300'
-                            : isAiStart
-                            ? 'text-rose-300'
-                            : 'text-amber-300'
-                        }`}
-                      />
+                    {/* Center surrounding directional color cues */}
+                    {r === 7 && c === 6 && !isCenterCore && (
+                      <span className="text-[8px] text-cyan-300/70 font-bold">▶</span>
+                    )}
+                    {r === 7 && c === 8 && !isCenterCore && (
+                      <span className="text-[8px] text-rose-300/70 font-bold">◀</span>
                     )}
 
-                    {/* Yard Token Circle */}
+                    {/* Safe Star Square Marker */}
+                    {isSafeCell &&
+                      playerTokenIndicesOnCell.length === 0 &&
+                      aiTokenIndicesOnCell.length === 0 && (
+                        <Star
+                          className={`w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-65 ${
+                            isPlayerStart
+                              ? 'text-cyan-300'
+                              : isAiStart
+                              ? 'text-rose-300'
+                              : 'text-amber-300'
+                          }`}
+                        />
+                      )}
+
+                    {/* Yard Token Circles */}
                     {playerYardTokenIdx !== null && (
                       <div
-                        className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-cyan-500 border-2 border-cyan-200 flex items-center justify-center text-[8px] font-black text-slate-950 shadow-md ${
+                        className={`w-[78%] h-[78%] rounded-full bg-cyan-500 border-[1.5px] border-cyan-100 flex items-center justify-center text-[7px] sm:text-[8px] font-black text-slate-950 shadow-sm ${
                           movablePlayerIndices.includes(playerYardTokenIdx)
                             ? 'ring-2 ring-white scale-110'
                             : ''
@@ -715,7 +758,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
 
                     {aiYardTokenIdx !== null && (
                       <div
-                        className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-500 border-2 border-rose-200 flex items-center justify-center text-[8px] font-black text-white shadow-md"
+                        className="w-[78%] h-[78%] rounded-full bg-rose-500 border-[1.5px] border-rose-200 flex items-center justify-center text-[7px] sm:text-[8px] font-black text-white shadow-sm"
                         title={`AI Token #${aiYardTokenIdx + 1} (In Yard)`}
                       >
                         {aiYardTokenIdx + 1}
@@ -724,11 +767,13 @@ export const LudoGame: React.FC<GameComponentProps> = ({
 
                     {/* Active Track & Home Lane Tokens */}
                     {(playerTokenIndicesOnCell.length > 0 || aiTokenIndicesOnCell.length > 0) && (
-                      <div className="absolute inset-0 flex items-center justify-center gap-0.5 pointer-events-none">
+                      <div className="absolute inset-0 flex items-center justify-center gap-px pointer-events-none">
                         {playerTokenIndicesOnCell.length > 0 && (
                           <div
-                            className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-cyan-500 border-2 border-cyan-200 shadow-md flex items-center justify-center text-[8px] font-black text-slate-950 leading-none"
-                            title={`Your Token(s): ${playerTokenIndicesOnCell.map((i) => `#${i + 1}`).join(', ')}`}
+                            className="w-[78%] h-[78%] max-w-[20px] max-h-[20px] rounded-full bg-cyan-500 border-[1.5px] border-cyan-100 shadow-md flex items-center justify-center text-[7px] sm:text-[8px] font-black text-slate-950 leading-none"
+                            title={`Your Token(s): ${playerTokenIndicesOnCell
+                              .map((i) => `#${i + 1}`)
+                              .join(', ')}`}
                           >
                             {playerTokenIndicesOnCell.length > 1
                               ? `×${playerTokenIndicesOnCell.length}`
@@ -737,8 +782,10 @@ export const LudoGame: React.FC<GameComponentProps> = ({
                         )}
                         {aiTokenIndicesOnCell.length > 0 && (
                           <div
-                            className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-500 border-2 border-rose-200 shadow-md flex items-center justify-center text-[8px] font-black text-white leading-none"
-                            title={`AI Token(s): ${aiTokenIndicesOnCell.map((i) => `#${i + 1}`).join(', ')}`}
+                            className="w-[78%] h-[78%] max-w-[20px] max-h-[20px] rounded-full bg-rose-500 border-[1.5px] border-rose-200 shadow-md flex items-center justify-center text-[7px] sm:text-[8px] font-black text-white leading-none"
+                            title={`AI Token(s): ${aiTokenIndicesOnCell
+                              .map((i) => `#${i + 1}`)
+                              .join(', ')}`}
                           >
                             {aiTokenIndicesOnCell.length > 1
                               ? `×${aiTokenIndicesOnCell.length}`
@@ -755,7 +802,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({
         </div>
 
         {/* Tokens Status Bar */}
-        <div className="w-full max-w-[min(88vw,440px)] grid grid-cols-2 gap-3">
+        <div className="w-full max-w-[min(92vw,520px)] grid grid-cols-2 gap-3">
           <div className="p-2.5 rounded-2xl bg-cyan-950/40 border border-cyan-800/40 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-cyan-300">You (Blue)</span>
             <div className="flex gap-1">
@@ -810,13 +857,13 @@ export const LudoGame: React.FC<GameComponentProps> = ({
         </div>
 
         {/* Rule Legend */}
-        <div className="w-full max-w-[min(88vw,440px)] flex items-center justify-center gap-4 text-[11px] text-slate-400 flex-wrap">
+        <div className="w-full max-w-[min(92vw,520px)] flex items-center justify-center gap-4 text-[11px] text-slate-400 flex-wrap">
           <span className="flex items-center gap-1">
             <Shield className="w-3 h-3 text-amber-300" /> ★ = Safe Square
           </span>
           <span>6 = Deploy / Bonus Roll</span>
           <span>⚔ Capture = Bonus Roll</span>
-          <span>Exact roll to reach HOME</span>
+          <span>Exact roll to reach HOME (56 steps)</span>
         </div>
       </div>
     </BaseGameContainer>
