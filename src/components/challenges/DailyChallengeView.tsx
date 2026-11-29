@@ -70,7 +70,30 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   });
 
   // Checkers puzzle state
-  const [checkersStep, setCheckersStep] = useState<number>(0);
+  const [checkersBoard, setCheckersBoard] = useState<('r' | 'b' | 'rk' | null)[][]>(() => {
+    if (challenge.puzzleType === 'checkers_jump' && challenge.puzzleData?.initialBoard) {
+      return challenge.puzzleData.initialBoard.map((row: any[]) => [...row]);
+    }
+    return Array.from({ length: 8 }, () => Array(8).fill(null));
+  });
+  const [selectedChecker, setSelectedChecker] = useState<[number, number] | null>(null);
+  const [checkerChainPos, setCheckerChainPos] = useState<[number, number] | null>(null);
+  const [checkerCaptures, setCheckerCaptures] = useState<number>(0);
+
+  // Sudoku puzzle state
+  const [sudokuGrid, setSudokuGrid] = useState<(number | null)[][]>(() => {
+    if (challenge.puzzleType === 'sudoku_fill' && challenge.puzzleData?.initialGrid) {
+      return challenge.puzzleData.initialGrid.map((row: (number | null)[]) => [...row]);
+    }
+    return Array.from({ length: 9 }, () => Array(9).fill(null));
+  });
+  const [selectedSudokuCell, setSelectedSudokuCell] = useState<[number, number] | null>(() => {
+    if (challenge.puzzleType === 'sudoku_fill' && challenge.puzzleData?.targetCells?.length) {
+      return [...challenge.puzzleData.targetCells[0]] as [number, number];
+    }
+    return null;
+  });
+  const [sudokuErrorCells, setSudokuErrorCells] = useState<Record<string, boolean>>({});
 
   // Synchronize board and puzzle state whenever challenge or puzzleData changes
   useEffect(() => {
@@ -100,6 +123,28 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     } else {
       setC4Board(Array.from({ length: 6 }, () => Array(7).fill(null)));
     }
+
+    if (challenge.puzzleType === 'checkers_jump' && challenge.puzzleData?.initialBoard) {
+      setCheckersBoard(challenge.puzzleData.initialBoard.map((row: any[]) => [...row]));
+    } else {
+      setCheckersBoard(Array.from({ length: 8 }, () => Array(8).fill(null)));
+    }
+    setSelectedChecker(null);
+    setCheckerChainPos(null);
+    setCheckerCaptures(0);
+
+    if (challenge.puzzleType === 'sudoku_fill' && challenge.puzzleData?.initialGrid) {
+      setSudokuGrid(challenge.puzzleData.initialGrid.map((row: (number | null)[]) => [...row]));
+      setSelectedSudokuCell(
+        challenge.puzzleData?.targetCells?.[0]
+          ? ([...challenge.puzzleData.targetCells[0]] as [number, number])
+          : null
+      );
+    } else {
+      setSudokuGrid(Array.from({ length: 9 }, () => Array(9).fill(null)));
+      setSelectedSudokuCell(null);
+    }
+    setSudokuErrorCells({});
   }, [challenge.id, challenge.puzzleData?.fen]);
 
   // Move recorder base hook
@@ -292,6 +337,211 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     }
   };
 
+  // 4. Checkers Double-Jump Helpers & Handler
+  const getCheckersTargetsForPiece = (
+    board: ('r' | 'b' | 'rk' | null)[][],
+    r: number,
+    c: number,
+    onlyJumps: boolean
+  ): Array<{ tr: number; tc: number; mr?: number; mc?: number; isJump: boolean }> => {
+    const targets: Array<{ tr: number; tc: number; mr?: number; mc?: number; isJump: boolean }> = [];
+    for (const dc of [-1, 1]) {
+      const jr = r - 2;
+      const jc = c + dc * 2;
+      const mr = r - 1;
+      const mc = c + dc;
+      if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 && board[mr][mc] === 'b' && board[jr][jc] === null) {
+        targets.push({ tr: jr, tc: jc, mr, mc, isJump: true });
+      }
+      if (!onlyJumps) {
+        const sr = r - 1;
+        const sc = c + dc;
+        if (sr >= 0 && sr < 8 && sc >= 0 && sc < 8 && board[sr][sc] === null) {
+          targets.push({ tr: sr, tc: sc, isJump: false });
+        }
+      }
+    }
+    return targets;
+  };
+
+  const activeCheckerTargets = useMemo(() => {
+    if (challenge.puzzleType !== 'checkers_jump' || !selectedChecker || isSuccess) return [];
+    return getCheckersTargetsForPiece(
+      checkersBoard,
+      selectedChecker[0],
+      selectedChecker[1],
+      Boolean(checkerChainPos)
+    );
+  }, [challenge.puzzleType, checkersBoard, selectedChecker, checkerChainPos, isSuccess]);
+
+  const handleCheckersSquareClick = (r: number, c: number) => {
+    if (recorder.isReviewMode || isSuccess) return;
+
+    const cell = checkersBoard[r][c];
+
+    // If selecting one of player's red pieces (when not locked in mid-jump)
+    if (!checkerChainPos && (cell === 'r' || cell === 'rk')) {
+      setSelectedChecker([r, c]);
+      setFeedbackMsg(null);
+      return;
+    }
+
+    if (!selectedChecker) return;
+
+    const chosenTarget = activeCheckerTargets.find((t) => t.tr === r && t.tc === c);
+    if (!chosenTarget) {
+      if (!checkerChainPos) setSelectedChecker(null);
+      return;
+    }
+
+    const [sr, sc] = selectedChecker;
+    const nextBoard = checkersBoard.map((row) => [...row]);
+    nextBoard[sr][sc] = null;
+
+    if (chosenTarget.isJump && chosenTarget.mr !== undefined && chosenTarget.mc !== undefined) {
+      nextBoard[chosenTarget.mr][chosenTarget.mc] = null;
+      const nextCaptures = checkerCaptures + 1;
+      const reachedCrown = r === 0;
+      nextBoard[r][c] = reachedCrown ? 'rk' : 'r';
+      setCheckersBoard(nextBoard);
+      setCheckerCaptures(nextCaptures);
+      playMoveSound('capture');
+
+      const followUpJumps = getCheckersTargetsForPiece(nextBoard, r, c, true);
+      if (nextCaptures >= 2 && reachedCrown) {
+        setSelectedChecker(null);
+        setCheckerChainPos(null);
+        handleChallengeSuccess(
+          `(${sr},${sc})→(${r},${c}) 👑`,
+          'Executed a double diagonal jump capturing 2 AI checkers and crowning a King!'
+        );
+        return;
+      }
+
+      if (followUpJumps.length > 0) {
+        setSelectedChecker([r, c]);
+        setCheckerChainPos([r, c]);
+        setFeedbackMsg(null);
+      } else {
+        setSelectedChecker(null);
+        setCheckerChainPos(null);
+        setFeedbackMsg(
+          'That jump stopped short of a double-capture & crown. Click Retry and start from the piece at (4, 1)!'
+        );
+        playLoseSound();
+      }
+    } else {
+      // Single non-jump step
+      nextBoard[r][c] = r === 0 ? 'rk' : 'r';
+      setCheckersBoard(nextBoard);
+      setSelectedChecker(null);
+      playMoveSound('place');
+      setFeedbackMsg(
+        'A single step does not capture 2 AI pieces! Click Retry and start your double jump from (4, 1).'
+      );
+      playLoseSound();
+    }
+  };
+
+  // 5. Sudoku Keystone Handler
+  const isInitialSudokuCell = (r: number, c: number): boolean => {
+    const init = challenge.puzzleData?.initialGrid;
+    if (!init) return true;
+    return init[r]?.[c] !== null;
+  };
+
+  const handlePlaceSudokuDigit = (digit: number | null) => {
+    if (recorder.isReviewMode || isSuccess || !selectedSudokuCell) return;
+    const [r, c] = selectedSudokuCell;
+    if (isInitialSudokuCell(r, c)) return;
+
+    const nextGrid = sudokuGrid.map((row) => [...row]);
+    nextGrid[r][c] = digit;
+    setSudokuGrid(nextGrid);
+
+    if (digit === null) {
+      const nextErrs = { ...sudokuErrorCells };
+      delete nextErrs[`${r}-${c}`];
+      setSudokuErrorCells(nextErrs);
+      setFeedbackMsg(null);
+      return;
+    }
+
+    // Check row, col, and 3x3 box conflicts
+    let conflictMsg: string | null = null;
+    for (let cc = 0; cc < 9; cc++) {
+      if (cc !== c && nextGrid[r][cc] === digit) {
+        conflictMsg = `${digit} already exists in Row ${r + 1}! Check each row carefully.`;
+        break;
+      }
+    }
+    if (!conflictMsg) {
+      for (let rr = 0; rr < 9; rr++) {
+        if (rr !== r && nextGrid[rr][c] === digit) {
+          conflictMsg = `${digit} already exists in Column ${c + 1}!`;
+          break;
+        }
+      }
+    }
+    if (!conflictMsg) {
+      const br = Math.floor(r / 3) * 3;
+      const bc = Math.floor(c / 3) * 3;
+      for (let rr = br; rr < br + 3; rr++) {
+        for (let cc = bc; cc < bc + 3; cc++) {
+          if ((rr !== r || cc !== c) && nextGrid[rr][cc] === digit) {
+            conflictMsg = `${digit} is already in that 3×3 block!`;
+            break;
+          }
+        }
+        if (conflictMsg) break;
+      }
+    }
+
+    if (conflictMsg) {
+      setSudokuErrorCells((prev) => ({ ...prev, [`${r}-${c}`]: true }));
+      setFeedbackMsg(conflictMsg);
+      playLoseSound();
+      return;
+    }
+
+    const nextErrs = { ...sudokuErrorCells };
+    delete nextErrs[`${r}-${c}`];
+    setSudokuErrorCells(nextErrs);
+    setFeedbackMsg(null);
+    playMoveSound('place');
+
+    // Advance selection to next empty cell if any
+    const targetCells: [number, number][] = challenge.puzzleData?.targetCells || [];
+    const nextEmpty = targetCells.find(([tr, tc]) => nextGrid[tr][tc] === null);
+    if (nextEmpty) {
+      setSelectedSudokuCell([...nextEmpty] as [number, number]);
+      return;
+    }
+
+    // Check if entire grid has no nulls and no errors
+    const allFilled = nextGrid.every((row) => row.every((val) => val !== null));
+    const hasAnyErr = Object.keys(nextErrs).length > 0;
+    if (allFilled && !hasAnyErr) {
+      handleChallengeSuccess(
+        'Keystone Block Solved',
+        'Placed 7, 3, and 9 accurately with zero row, column, or block duplicates!'
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (challenge.puzzleType !== 'sudoku_fill' || isSuccess || recorder.isReviewMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= '1' && e.key <= '9') {
+        handlePlaceSudokuDigit(Number(e.key));
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        handlePlaceSudokuDigit(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const handleResetPuzzle = () => {
     setIsSuccess(false);
     setFeedbackMsg(null);
@@ -303,6 +553,19 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       setTttBoard([...challenge.puzzleData.initialBoard]);
     } else if (challenge.puzzleType === 'c4_drop' && challenge.puzzleData?.board) {
       setC4Board(challenge.puzzleData.board.map((r: any[]) => [...r]));
+    } else if (challenge.puzzleType === 'checkers_jump' && challenge.puzzleData?.initialBoard) {
+      setCheckersBoard(challenge.puzzleData.initialBoard.map((r: any[]) => [...r]));
+      setSelectedChecker(null);
+      setCheckerChainPos(null);
+      setCheckerCaptures(0);
+    } else if (challenge.puzzleType === 'sudoku_fill' && challenge.puzzleData?.initialGrid) {
+      setSudokuGrid(challenge.puzzleData.initialGrid.map((r: (number | null)[]) => [...r]));
+      setSelectedSudokuCell(
+        challenge.puzzleData?.targetCells?.[0]
+          ? ([...challenge.puzzleData.targetCells[0]] as [number, number])
+          : null
+      );
+      setSudokuErrorCells({});
     }
     recorder.resetGame(challenge.puzzleData);
   };
@@ -576,10 +839,189 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           </div>
         )}
 
+        {/* Case 4: Checkers Double-Jump Puzzle - Strictly Square */}
+        {challenge.puzzleType === 'checkers_jump' && (
+          <div className="flex flex-col items-center gap-3 w-full max-w-[min(88vw,440px)]">
+            <div className="w-full aspect-square p-2 sm:p-3 bg-[var(--theme-board-casing)] rounded-3xl border border-[var(--theme-border-hairline)] shadow-2xl overflow-hidden flex items-center justify-center">
+              <div className="grid grid-cols-8 grid-rows-8 gap-0 border-2 border-[var(--theme-border-hairline)] rounded-2xl overflow-hidden w-full h-full aspect-square">
+                {checkersBoard.map((row, r) =>
+                  row.map((cell, c) => {
+                    const isDark = (r + c) % 2 === 1;
+                    const isSelected =
+                      selectedChecker?.[0] === r && selectedChecker?.[1] === c;
+                    const target = activeCheckerTargets.find((t) => t.tr === r && t.tc === c);
+                    const isPlayerPiece = cell === 'r' || cell === 'rk';
+                    const isEnemyPiece = cell === 'b';
+
+                    return (
+                      <div
+                        key={`${r}-${c}`}
+                        onClick={() => handleCheckersSquareClick(r, c)}
+                        style={{
+                          backgroundColor: isDark
+                            ? 'var(--theme-cell-dark)'
+                            : 'var(--theme-cell-light)',
+                        }}
+                        className={`aspect-square w-full h-full relative flex items-center justify-center select-none transition-all ${
+                          isSelected ? 'ring-2 ring-[var(--theme-accent-primary)] z-10' : ''
+                        } ${
+                          target
+                            ? 'cursor-pointer ring-2 ring-emerald-400/80 bg-emerald-500/20 z-10'
+                            : isPlayerPiece && !checkerChainPos
+                            ? 'cursor-pointer hover:brightness-110'
+                            : ''
+                        }`}
+                      >
+                        {target && !cell && (
+                          <div
+                            className={`w-3 h-3 sm:w-4 sm:h-4 rounded-full ${
+                              target.isJump
+                                ? 'bg-emerald-400 ring-4 ring-emerald-400/30 animate-pulse'
+                                : 'bg-cyan-400/60'
+                            }`}
+                          />
+                        )}
+
+                        {isPlayerPiece && (
+                          <div
+                            className={`w-[74%] h-[74%] rounded-full border-2 shadow-md flex items-center justify-center transition-transform ${
+                              isSelected ? 'scale-110 ring-2 ring-white' : ''
+                            }`}
+                            style={{
+                              backgroundColor: 'var(--theme-piece-player, #06b6d4)',
+                              borderColor: 'var(--theme-piece-player-border, #67e8f9)',
+                            }}
+                          >
+                            {cell === 'rk' && (
+                              <Crown className="w-3.5 h-3.5 text-slate-950" />
+                            )}
+                          </div>
+                        )}
+
+                        {isEnemyPiece && (
+                          <div
+                            className="w-[74%] h-[74%] rounded-full border-2 shadow-md"
+                            style={{
+                              backgroundColor: 'var(--theme-piece-opponent, #f43f5e)',
+                              borderColor: 'var(--theme-piece-opponent-border, #fda4af)',
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-400 flex items-center gap-3">
+              <span>Captures: <strong className="text-emerald-400">{checkerCaptures} / 2</strong></span>
+              {checkerChainPos && (
+                <span className="text-amber-300 font-semibold animate-pulse">
+                  Chain jump ready — click the highlighted green square!
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Case 5: Sudoku Keystone Number Matrix Puzzle */}
+        {challenge.puzzleType === 'sudoku_fill' && (
+          <div className="flex flex-col items-center gap-4 w-full max-w-[min(92vw,440px)]">
+            <div className="w-full aspect-square p-2 sm:p-3 bg-[var(--theme-board-casing)] rounded-3xl border border-[var(--theme-border-hairline)] shadow-2xl overflow-hidden flex items-center justify-center">
+              <div className="grid grid-cols-9 grid-rows-9 w-full h-full aspect-square bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-700">
+                {sudokuGrid.map((row, r) =>
+                  row.map((val, c) => {
+                    const isFixed = isInitialSudokuCell(r, c);
+                    const isSelected =
+                      selectedSudokuCell?.[0] === r && selectedSudokuCell?.[1] === c;
+                    const isKeystoneBox = r >= 3 && r <= 5 && c >= 3 && c <= 5;
+                    const hasError = Boolean(sudokuErrorCells[`${r}-${c}`]);
+                    const borderRight =
+                      c === 2 || c === 5
+                        ? 'border-r-2 border-r-cyan-500/60'
+                        : c < 8
+                        ? 'border-r border-r-slate-800/80'
+                        : '';
+                    const borderBottom =
+                      r === 2 || r === 5
+                        ? 'border-b-2 border-b-cyan-500/60'
+                        : r < 8
+                        ? 'border-b border-b-slate-800/80'
+                        : '';
+
+                    return (
+                      <button
+                        key={`${r}-${c}`}
+                        type="button"
+                        disabled={isFixed || isSuccess}
+                        onClick={() => !isFixed && setSelectedSudokuCell([r, c])}
+                        className={`aspect-square w-full h-full flex items-center justify-center text-sm sm:text-base font-mono transition-all select-none ${borderRight} ${borderBottom} ${
+                          isSelected
+                            ? 'bg-cyan-500/30 ring-2 ring-inset ring-cyan-400 text-white font-black z-10'
+                            : hasError
+                            ? 'bg-rose-500/25 text-rose-300 font-black'
+                            : !isFixed
+                            ? 'bg-amber-500/15 text-amber-300 font-black hover:bg-cyan-500/20 cursor-pointer'
+                            : isKeystoneBox
+                            ? 'bg-slate-800/90 text-slate-200 font-bold'
+                            : 'bg-slate-900/90 text-slate-400 font-semibold'
+                        }`}
+                      >
+                        {val ?? ''}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Number Input Pad */}
+            <div className="w-full flex flex-col gap-2 bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] rounded-2xl p-3">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                <span>
+                  {selectedSudokuCell
+                    ? `Selected vacant cell: Row ${selectedSudokuCell[0] + 1}, Col ${selectedSudokuCell[1] + 1}`
+                    : 'Click a highlighted empty cell'}
+                </span>
+                <span className="text-amber-300 font-semibold">Missing: 3, 7, 9</span>
+              </div>
+              <div className="grid grid-cols-10 gap-1.5">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    disabled={!selectedSudokuCell || isSuccess}
+                    onClick={() => handlePlaceSudokuDigit(num)}
+                    className={`h-9 rounded-xl font-mono font-bold text-sm transition-all cursor-pointer disabled:opacity-40 ${
+                      [3, 7, 9].includes(num)
+                        ? 'bg-cyan-500/20 hover:bg-cyan-500 hover:text-slate-950 text-cyan-200 border border-cyan-500/40'
+                        : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800'
+                    }`}
+                  >
+                    {num}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={!selectedSudokuCell || isSuccess}
+                  onClick={() => handlePlaceSudokuDigit(null)}
+                  className="h-9 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 font-bold text-xs cursor-pointer disabled:opacity-40"
+                  title="Clear cell"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Other Puzzle Fallback */}
         {challenge.puzzleType !== 'chess_mate' &&
           challenge.puzzleType !== 'ttt_fork' &&
-          challenge.puzzleType !== 'c4_drop' && (
+          challenge.puzzleType !== 'c4_drop' &&
+          challenge.puzzleType !== 'checkers_jump' &&
+          challenge.puzzleType !== 'sudoku_fill' && (
             <div className="p-6 bg-slate-900 rounded-3xl border border-slate-700 text-center max-w-md">
               <Crown className="w-12 h-12 text-amber-400 mx-auto mb-2" />
               <h3 className="text-base font-bold text-white mb-2">{challenge.title}</h3>
