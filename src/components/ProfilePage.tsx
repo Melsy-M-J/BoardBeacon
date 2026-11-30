@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
-import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail } from 'lucide-react';
+import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
@@ -158,18 +158,25 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
           </p>
 
           {/* Quick Stat Badges */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2">
             <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">XP Points</span>
               <span className="text-lg font-bold text-amber-400 font-mono">
                 {user.points || 0}
               </span>
             </div>
+            <div className="bg-slate-950/70 p-3 rounded-xl border border-yellow-500/20 text-center">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Coins</span>
+              <span className="text-lg font-bold text-yellow-400 font-mono flex items-center justify-center gap-1">
+                <Coins className="w-4 h-4" />
+                {user.coins ?? 0}
+              </span>
+            </div>
             <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Daily Streak</span>
               <span className="text-lg font-bold text-orange-400 font-mono flex items-center justify-center gap-1">
                 <Flame className="w-4 h-4 fill-current" />
-                {user.dailyStreak || 1}d
+                {user.dailyStreak ?? 0}d
               </span>
             </div>
             <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
@@ -509,12 +516,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
         }}
         className="border rounded-3xl p-6 shadow-xl flex flex-col gap-4 transition-colors"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
             <span>Daily Challenge Badges ({challengeBadgesUnlockedCount} / {ALL_BADGES.length})</span>
           </h3>
-          <span className="text-xs opacity-60">Earned through Daily Challenges</span>
+          <span className="text-xs opacity-70">Each newly unlocked badge awards +20 Coins</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">

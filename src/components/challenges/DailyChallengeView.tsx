@@ -8,16 +8,16 @@ import { AuthContext } from '../../contexts/AuthContext';
 import {
   Trophy,
   Flame,
-  Sparkles,
   HelpCircle,
   RotateCcw,
   CheckCircle2,
   ArrowLeft,
-  Award,
   Crown,
+  Coins,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import Badge from '../Badge';
+import { CHALLENGE_COMPLETION_COINS } from '../../services/challengeService';
 
 interface DailyChallengeViewProps {
   challenge: DailyChallenge;
@@ -39,7 +39,8 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   const [isSuccess, setIsSuccess] = useState(false);
   const [earnedBadges, setEarnedBadges] = useState<BadgeType[]>([]);
   const [earnedPoints, setEarnedPoints] = useState<number>(0);
-  const [newStreak, setNewStreak] = useState<number>(user.dailyStreak);
+  const [earnedCoins, setEarnedCoins] = useState<number>(0);
+  const [newStreak, setNewStreak] = useState<number>(user.dailyStreak ?? 0);
 
   // Chess puzzle state
   const [chessInstance, setChessInstance] = useState(() => {
@@ -172,6 +173,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
 
     const result = completeDailyChallenge(challenge);
     setEarnedPoints(result.pointsAwarded);
+    setEarnedCoins(result.coinsAwarded);
     setEarnedBadges(result.newBadges);
     setNewStreak(result.newStreak);
 
@@ -626,6 +628,14 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
             </span>
           </div>
 
+          <div className="border-l border-[var(--theme-border-hairline)] pl-3 text-center">
+            <span className="text-[10px] uppercase font-bold text-[var(--theme-text-secondary)] block">Coins</span>
+            <span className="text-sm font-extrabold text-yellow-400 font-mono flex items-center gap-1">
+              <Coins className="w-3.5 h-3.5" />
+              +{CHALLENGE_COMPLETION_COINS}
+            </span>
+          </div>
+
           {challenge.badgeReward && (
             <div className="border-l border-[var(--theme-border-hairline)] pl-3 flex items-center gap-2">
               <span className="text-2xl">{challenge.badgeReward.icon}</span>
@@ -1051,23 +1061,32 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
               </p>
             </div>
 
-            {/* Reward badges & points summary */}
-            <div className="w-full bg-[var(--theme-bg-canvas)]/80 rounded-2xl p-4 border border-[var(--theme-border-hairline)] grid grid-cols-2 gap-3 text-center">
+            {/* Reward badges, coins & points summary */}
+            <div className="w-full bg-[var(--theme-bg-canvas)]/80 rounded-2xl p-4 border border-[var(--theme-border-hairline)] grid grid-cols-3 gap-2.5 text-center">
               <div className="p-2 rounded-xl bg-[var(--theme-surface-card)]/60">
                 <span className="text-[var(--theme-text-secondary)] text-[10px] uppercase font-bold block">
-                  Points Earned
+                  Points
                 </span>
-                <span className="text-xl font-extrabold text-amber-400 font-mono">
+                <span className="text-lg font-extrabold text-amber-400 font-mono">
                   +{earnedPoints} XP
                 </span>
               </div>
               <div className="p-2 rounded-xl bg-[var(--theme-surface-card)]/60">
                 <span className="text-[var(--theme-text-secondary)] text-[10px] uppercase font-bold block">
-                  Daily Streak
+                  Coins
                 </span>
-                <span className="text-xl font-extrabold text-orange-400 font-mono flex items-center justify-center gap-1">
-                  <Flame className="w-5 h-5 fill-current" />
-                  {newStreak} Days
+                <span className="text-lg font-extrabold text-yellow-400 font-mono flex items-center justify-center gap-1">
+                  <Coins className="w-4 h-4" />
+                  +{earnedCoins}
+                </span>
+              </div>
+              <div className="p-2 rounded-xl bg-[var(--theme-surface-card)]/60">
+                <span className="text-[var(--theme-text-secondary)] text-[10px] uppercase font-bold block">
+                  Streak
+                </span>
+                <span className="text-lg font-extrabold text-orange-400 font-mono flex items-center justify-center gap-1">
+                  <Flame className="w-4 h-4 fill-current" />
+                  {newStreak} {newStreak === 1 ? 'Day' : 'Days'}
                 </span>
               </div>
             </div>

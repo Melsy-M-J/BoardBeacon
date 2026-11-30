@@ -99,16 +99,16 @@ service cloud.firestore {
     function isValidUserProgress(data, userId) {
       return data.keys().hasAll([
           'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
-          'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+          'points', 'coins', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
           'bestLoginStreak', 'lastLoginDate', 'totalLoginDays',
-          'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+          'completedChallengeIds', 'unlockedChallengeIds', 'seenGuideIds', 'unlockedBadges',
           'stats', 'globalStats', 'recentGames', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
-          'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+          'points', 'coins', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
           'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-          'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+          'completedChallengeIds', 'unlockedChallengeIds', 'seenGuideIds', 'unlockedBadges',
           'stats', 'globalStats', 'recentGames', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -124,6 +124,7 @@ service cloud.firestore {
         && data.aiDifficulty.size() <= 16
         && data.aiDifficulty in ['Easy', 'Medium', 'Hard', 'Impossible']
         && data.points is number && data.points >= 0
+        && data.coins is number && data.coins >= 0
         && data.dailyStreak is number && data.dailyStreak >= 0
         && data.lastChallengeDate is string && data.lastChallengeDate.size() <= 20
         && data.loginStreak is number && data.loginStreak >= 0
@@ -134,6 +135,9 @@ service cloud.firestore {
         && data.completedChallengeIds is list
         && data.completedChallengeIds.size() <= 500
         && (data.completedChallengeIds.size() == 0 || (data.completedChallengeIds[0] is string && data.completedChallengeIds[0].size() <= 128))
+        && data.unlockedChallengeIds is list
+        && data.unlockedChallengeIds.size() <= 500
+        && (data.unlockedChallengeIds.size() == 0 || (data.unlockedChallengeIds[0] is string && data.unlockedChallengeIds[0].size() <= 128))
         && data.seenGuideIds is list
         && data.seenGuideIds.size() <= 30
         && (data.seenGuideIds.size() == 0 || (data.seenGuideIds[0] is string && data.seenGuideIds[0].size() <= 64))
@@ -261,18 +265,18 @@ service cloud.firestore {
           && (
             // Action 1: Customize profile & preferences
             incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds', 'updatedAt']) ||
-            // Action 2: Record match, daily challenge, login streak, or achievement progress
+            // Action 2: Record match, daily challenge, coins, archive unlock, login streak, or achievement progress
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+              'points', 'coins', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
               'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-              'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+              'completedChallengeIds', 'unlockedChallengeIds', 'seenGuideIds', 'unlockedBadges',
               'stats', 'globalStats', 'recentGames', 'updatedAt'
             ]) ||
             // Action 3: Full account progress reset
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
+              'points', 'coins', 'dailyStreak', 'lastChallengeDate', 'loginStreak',
               'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-              'completedChallengeIds', 'seenGuideIds', 'unlockedBadges',
+              'completedChallengeIds', 'unlockedChallengeIds', 'seenGuideIds', 'unlockedBadges',
               'stats', 'globalStats', 'recentGames', 'theme', 'soundEnabled', 'aiDifficulty', 'updatedAt'
             ])
           );

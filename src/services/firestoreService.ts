@@ -23,7 +23,6 @@ import {
   UserStats,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { ALL_BADGES } from './challengeService';
 
 const VALID_THEMES: ThemeId[] = [
   'classic-midnight',
@@ -148,14 +147,16 @@ export function buildDefaultUserProfile(
     aiDifficulty: 'Medium',
     seenGuideIds: [],
     points: 120,
-    dailyStreak: 1,
+    coins: 0,
+    dailyStreak: 0,
     lastChallengeDate: '',
     loginStreak: 0,
     bestLoginStreak: 0,
     lastLoginDate: '',
     totalLoginDays: 0,
     completedChallengeIds: [],
-    unlockedBadges: [{ ...ALL_BADGES[0], unlockedAt: Date.now() }],
+    unlockedChallengeIds: [],
+    unlockedBadges: [],
     globalStats: { ...DEFAULT_STATS },
     stats: sanitizeAllGameStats(),
     recentGames: [],
@@ -171,6 +172,7 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     theme: sanitizeTheme(profile.theme),
     aiDifficulty: sanitizeDifficulty(profile.aiDifficulty),
     points: Math.max(0, Number(profile.points) || 0),
+    coins: Math.max(0, Number(profile.coins) || 0),
     dailyStreak: Math.max(0, Number(profile.dailyStreak) || 0),
     lastChallengeDate: String(profile.lastChallengeDate || '').slice(0, 20),
     loginStreak: Math.max(0, Number(profile.loginStreak) || 0),
@@ -178,6 +180,9 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     lastLoginDate: String(profile.lastLoginDate || '').slice(0, 20),
     totalLoginDays: Math.max(0, Number(profile.totalLoginDays) || 0),
     completedChallengeIds: (profile.completedChallengeIds || [])
+      .slice(0, 500)
+      .map((id) => String(id).slice(0, 128)),
+    unlockedChallengeIds: (profile.unlockedChallengeIds || [])
       .slice(0, 500)
       .map((id) => String(id).slice(0, 128)),
     seenGuideIds: (profile.seenGuideIds || [])
@@ -234,7 +239,8 @@ function hydrateProfileFromDoc(
     aiDifficulty: sanitizeDifficulty(data.aiDifficulty),
     seenGuideIds: Array.isArray(data.seenGuideIds) ? data.seenGuideIds : [],
     points: Number(data.points) || 0,
-    dailyStreak: Number(data.dailyStreak) || 1,
+    coins: Math.max(0, Number(data.coins) || 0),
+    dailyStreak: data.dailyStreak !== undefined ? Math.max(0, Number(data.dailyStreak) || 0) : 0,
     lastChallengeDate: data.lastChallengeDate || '',
     loginStreak: Number(data.loginStreak) || 0,
     bestLoginStreak: Number(data.bestLoginStreak) || 0,
@@ -243,6 +249,9 @@ function hydrateProfileFromDoc(
     ...(data.lastLoginBonus ? { lastLoginBonus: data.lastLoginBonus } : {}),
     completedChallengeIds: Array.isArray(data.completedChallengeIds)
       ? data.completedChallengeIds
+      : [],
+    unlockedChallengeIds: Array.isArray(data.unlockedChallengeIds)
+      ? data.unlockedChallengeIds
       : [],
     unlockedBadges: Array.isArray(data.unlockedBadges) ? data.unlockedBadges : [],
     stats: sanitizeAllGameStats(data.stats),
@@ -282,12 +291,20 @@ export async function ensureUserDocuments(
   }
 
   if (anchorSnap.exists() && privateSnap.exists() && progressSnap.exists()) {
+    const progressData = progressSnap.data() as Record<string, any>;
     const profile = hydrateProfileFromDoc(
       uid,
-      progressSnap.data() as Record<string, any>,
+      progressData,
       firebaseUser,
       authProvider
     );
+
+    if (
+      progressData.coins === undefined ||
+      !Array.isArray(progressData.unlockedChallengeIds)
+    ) {
+      await saveUserProgress(uid, profile);
+    }
 
     const privateData = privateSnap.data() as Record<string, any>;
     if (
@@ -471,6 +488,7 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
   // Only update Action 2 progress keys so affectedKeys().hasOnly() strictly passes
   const progressUpdate: Record<string, unknown> = {
     points: fullPayload.points,
+    coins: fullPayload.coins,
     dailyStreak: fullPayload.dailyStreak,
     lastChallengeDate: fullPayload.lastChallengeDate,
     loginStreak: fullPayload.loginStreak,
@@ -478,6 +496,7 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     lastLoginDate: fullPayload.lastLoginDate,
     totalLoginDays: fullPayload.totalLoginDays,
     completedChallengeIds: fullPayload.completedChallengeIds,
+    unlockedChallengeIds: fullPayload.unlockedChallengeIds,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -531,6 +550,7 @@ export async function recordMatchToDatabase(
   const fullPayload = buildProgressFirestorePayload(uid, updatedProfile);
   const progressUpdate: Record<string, unknown> = {
     points: fullPayload.points,
+    coins: fullPayload.coins,
     dailyStreak: fullPayload.dailyStreak,
     lastChallengeDate: fullPayload.lastChallengeDate,
     loginStreak: fullPayload.loginStreak,
@@ -538,6 +558,7 @@ export async function recordMatchToDatabase(
     lastLoginDate: fullPayload.lastLoginDate,
     totalLoginDays: fullPayload.totalLoginDays,
     completedChallengeIds: fullPayload.completedChallengeIds,
+    unlockedChallengeIds: fullPayload.unlockedChallengeIds,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -577,6 +598,7 @@ export async function resetUserProgressInDatabase(
     const fullPayload = buildProgressFirestorePayload(uid, freshProfile);
     const resetUpdate: Record<string, unknown> = {
       points: fullPayload.points,
+      coins: fullPayload.coins,
       dailyStreak: fullPayload.dailyStreak,
       lastChallengeDate: fullPayload.lastChallengeDate,
       loginStreak: fullPayload.loginStreak,
@@ -584,6 +606,7 @@ export async function resetUserProgressInDatabase(
       lastLoginDate: fullPayload.lastLoginDate,
       totalLoginDays: fullPayload.totalLoginDays,
       completedChallengeIds: fullPayload.completedChallengeIds,
+      unlockedChallengeIds: fullPayload.unlockedChallengeIds,
       seenGuideIds: fullPayload.seenGuideIds,
       unlockedBadges: fullPayload.unlockedBadges,
       stats: fullPayload.stats,

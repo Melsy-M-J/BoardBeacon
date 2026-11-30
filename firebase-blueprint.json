@@ -100,6 +100,9 @@
         "points": {
           "type": "number"
         },
+        "coins": {
+          "type": "number"
+        },
         "dailyStreak": {
           "type": "number"
         },
@@ -124,6 +127,9 @@
           "type": "object"
         },
         "completedChallengeIds": {
+          "type": "array"
+        },
+        "unlockedChallengeIds": {
           "type": "array"
         },
         "seenGuideIds": {
@@ -154,6 +160,7 @@
         "theme",
         "aiDifficulty",
         "points",
+        "coins",
         "dailyStreak",
         "lastChallengeDate",
         "loginStreak",
@@ -161,6 +168,7 @@
         "lastLoginDate",
         "totalLoginDays",
         "completedChallengeIds",
+        "unlockedChallengeIds",
         "seenGuideIds",
         "unlockedBadges",
         "stats",

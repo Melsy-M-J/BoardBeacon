@@ -10,7 +10,7 @@ import {
   updateProfile as updateFirebaseProfile,
   signOut,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   UserProfile,
   UserAccountDetails,
@@ -21,7 +21,13 @@ import {
   ThemeId,
   AIDifficulty,
 } from '../types';
-import { ALL_BADGES, getTodayDateString } from '../services/challengeService';
+import {
+  ALL_BADGES,
+  ARCHIVE_UNLOCK_COST,
+  BADGE_EARNED_COINS,
+  CHALLENGE_COMPLETION_COINS,
+  getTodayDateString,
+} from '../services/challengeService';
 import { evaluateAllAchievements, getLoginBonusForStreak } from '../services/achievementService';
 import {
   DEFAULT_STATS,
@@ -42,6 +48,32 @@ function getYesterdayDateString(): string {
   return `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
     yesterday.getDate()
   ).padStart(2, '0')}`;
+}
+
+function normalizeBrokenDailyStreak(profile: UserProfile): {
+  updatedProfile: UserProfile;
+  changed: boolean;
+} {
+  const today = getTodayDateString();
+  const yesterday = getYesterdayDateString();
+  const hasCompletedAny = (profile.completedChallengeIds?.length || 0) > 0;
+  const lastDate = profile.lastChallengeDate || '';
+
+  const isLegacyUnplayedStreak = !lastDate && !hasCompletedAny && (profile.dailyStreak || 0) > 0;
+  const isMissedDayStreak =
+    Boolean(lastDate) && lastDate !== today && lastDate !== yesterday && (profile.dailyStreak || 0) > 0;
+
+  if (isLegacyUnplayedStreak || isMissedDayStreak) {
+    return {
+      updatedProfile: {
+        ...profile,
+        dailyStreak: 0,
+      },
+      changed: true,
+    };
+  }
+
+  return { updatedProfile: profile, changed: false };
 }
 
 function applyDailyLoginCheck(profile: UserProfile): {
@@ -75,6 +107,7 @@ function applyDailyLoginCheck(profile: UserProfile): {
   const { newBadgesToUnlock } = evaluateAllAchievements(updated);
   if (newBadgesToUnlock.length > 0) {
     updated.unlockedBadges = [...(updated.unlockedBadges || []), ...newBadgesToUnlock];
+    updated.coins = (updated.coins || 0) + newBadgesToUnlock.length * BADGE_EARNED_COINS;
   }
 
   return { updatedProfile: updated, changed: true };
@@ -143,9 +176,14 @@ interface AuthContextType {
   }) => void;
   completeDailyChallenge: (challenge: DailyChallenge) => {
     pointsAwarded: number;
+    coinsAwarded: number;
     newBadges: Badge[];
     newStreak: number;
   };
+  unlockArchiveChallenge: (
+    challengeId: string,
+    cost?: number
+  ) => { success: boolean; error?: string };
 }
 
 const initialProfile: UserProfile = buildDefaultUserProfile('guest', 'Challenger', '', 'password');
@@ -175,7 +213,13 @@ export const AuthContext = createContext<AuthContextType>({
   toggleSound: () => {},
   deleteAccount: () => {},
   recordMatchResult: () => {},
-  completeDailyChallenge: () => ({ pointsAwarded: 0, newBadges: [], newStreak: 1 }),
+  completeDailyChallenge: () => ({
+    pointsAwarded: 0,
+    coinsAwarded: 0,
+    newBadges: [],
+    newStreak: 0,
+  }),
+  unlockArchiveChallenge: () => ({ success: false }),
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -206,14 +250,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     pendingUsernameRef.current = undefined;
 
-    const { updatedProfile, changed } = applyDailyLoginCheck(profile);
+    const streakCheck = normalizeBrokenDailyStreak(profile);
+    const { updatedProfile, changed: loginChanged } = applyDailyLoginCheck(
+      streakCheck.updatedProfile
+    );
     const achCheck = evaluateAllAchievements(updatedProfile);
     let finalProfile = updatedProfile;
-    let shouldSave = changed;
+    let shouldSave = streakCheck.changed || loginChanged;
 
     if (achCheck.newBadgesToUnlock.length > 0) {
       finalProfile = {
         ...updatedProfile,
+        coins: (updatedProfile.coins || 0) + achCheck.newBadgesToUnlock.length * BADGE_EARNED_COINS,
         unlockedBadges: [...updatedProfile.unlockedBadges, ...achCheck.newBadgesToUnlock],
       };
       shouldSave = true;
@@ -236,6 +284,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setFirebaseUser(null);
+      setAccountDetails(null);
+      setUser(initialProfile);
+      setAuthError(
+        'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json to sign in.'
+      );
+      setAuthStatus('unauthenticated');
+      return;
+    }
+
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (unsubscribeProgressRef.current) {
         unsubscribeProgressRef.current();
@@ -289,8 +348,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const checkDayRollover = () => {
       if (authStatus !== 'authorized' || !firebaseUser?.uid) return;
-      const { updatedProfile, changed } = applyDailyLoginCheck(userRef.current);
-      if (changed) {
+      const streakCheck = normalizeBrokenDailyStreak(userRef.current);
+      const { updatedProfile, changed: loginChanged } = applyDailyLoginCheck(
+        streakCheck.updatedProfile
+      );
+      if (streakCheck.changed || loginChanged) {
         setUser(updatedProfile);
         void saveUserProgress(firebaseUser.uid, updatedProfile);
       }
@@ -301,6 +363,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signUpWithEmail = useCallback(
     async (email: string, password: string, username: string): Promise<boolean> => {
+      if (!isFirebaseConfigured || !auth) {
+        setAuthError(
+          'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json.'
+        );
+        return false;
+      }
       setAuthError(null);
       setIsAuthSubmitting(true);
       try {
@@ -324,6 +392,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json.'
+      );
+      return false;
+    }
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
@@ -342,6 +416,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json.'
+      );
+      return false;
+    }
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
@@ -356,7 +436,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
-    if (!auth.currentUser) return false;
+    if (!isFirebaseConfigured || !auth?.currentUser) return false;
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
@@ -371,7 +451,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshVerificationStatus = useCallback(async (): Promise<boolean> => {
-    if (!auth.currentUser) return false;
+    if (!isFirebaseConfigured || !auth?.currentUser) return false;
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
@@ -396,6 +476,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hydrateAuthorizedUser]);
 
   const sendPasswordReset = useCallback(async (email: string): Promise<boolean> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json.'
+      );
+      return false;
+    }
     setAuthError(null);
     setIsAuthSubmitting(true);
     try {
@@ -415,7 +501,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeProgressRef.current();
       unsubscribeProgressRef.current = null;
     }
-    await signOut(auth);
+    if (isFirebaseConfigured && auth) {
+      await signOut(auth);
+    }
   }, []);
 
   const updateUsername = useCallback(
@@ -579,6 +667,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
       if (newBadgesToUnlock.length > 0) {
         updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
+        updatedUser.coins =
+          (updatedUser.coins || 0) + newBadgesToUnlock.length * BADGE_EARNED_COINS;
       }
 
       setUser(updatedUser);
@@ -600,23 +690,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (prev.completedChallengeIds.includes(challenge.id)) {
         return {
           pointsAwarded: 0,
+          coinsAwarded: 0,
           newBadges: [],
-          newStreak: prev.dailyStreak,
+          newStreak: prev.dailyStreak ?? 0,
         };
       }
 
-      let newStreak = prev.dailyStreak;
-      if (!prev.lastChallengeDate) {
-        newStreak = 1;
-      } else if (prev.lastChallengeDate === today) {
-        newStreak = prev.dailyStreak;
-      } else {
-        const yStr = getYesterdayDateString();
-        newStreak = prev.lastChallengeDate === yStr ? prev.dailyStreak + 1 : 1;
+      const isTodayChallenge = challenge.date === today;
+      let newStreak = prev.dailyStreak ?? 0;
+      let nextLastChallengeDate = prev.lastChallengeDate || '';
+
+      if (isTodayChallenge) {
+        if (!prev.lastChallengeDate) {
+          newStreak = 1;
+        } else if (prev.lastChallengeDate === today) {
+          newStreak = prev.dailyStreak ?? 0;
+        } else {
+          const yStr = getYesterdayDateString();
+          newStreak = prev.lastChallengeDate === yStr ? (prev.dailyStreak || 0) + 1 : 1;
+        }
+        nextLastChallengeDate = today;
       }
 
       const updatedPoints = (prev.points || 0) + pointsToAward;
-      const currentBadges = [...prev.unlockedBadges];
+      const currentBadges = [...(prev.unlockedBadges || [])];
+
+      const starterBadge = ALL_BADGES.find((x) => x.id === 'daily_starter');
+      if (starterBadge && !currentBadges.some((b) => b.id === 'daily_starter')) {
+        const b = { ...starterBadge, unlockedAt: Date.now() };
+        currentBadges.push(b);
+        newlyEarnedBadges.push(b);
+      }
 
       if (challenge.badgeReward && !currentBadges.some((b) => b.id === challenge.badgeReward!.id)) {
         const b = { ...challenge.badgeReward, unlockedAt: Date.now() };
@@ -643,11 +747,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         newlyEarnedBadges.push(b);
       }
 
+      const coinsAwarded =
+        CHALLENGE_COMPLETION_COINS + newlyEarnedBadges.length * BADGE_EARNED_COINS;
+
       const updatedUser: UserProfile = {
         ...prev,
         points: updatedPoints,
+        coins: (prev.coins || 0) + coinsAwarded,
         dailyStreak: newStreak,
-        lastChallengeDate: today,
+        lastChallengeDate: nextLastChallengeDate,
         completedChallengeIds: [...prev.completedChallengeIds, challenge.id],
         unlockedBadges: currentBadges,
       };
@@ -660,9 +768,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return {
         pointsAwarded: pointsToAward,
+        coinsAwarded,
         newBadges: newlyEarnedBadges,
         newStreak,
       };
+    },
+    [firebaseUser]
+  );
+
+  const unlockArchiveChallenge = useCallback(
+    (challengeId: string, cost: number = ARCHIVE_UNLOCK_COST) => {
+      const prev = userRef.current;
+      if (
+        prev.completedChallengeIds.includes(challengeId) ||
+        (prev.unlockedChallengeIds || []).includes(challengeId)
+      ) {
+        return { success: true };
+      }
+
+      const currentCoins = prev.coins || 0;
+      if (currentCoins < cost) {
+        return {
+          success: false,
+          error: `You need ${cost} Coins to unlock this past puzzle. You currently have ${currentCoins} Coins.`,
+        };
+      }
+
+      const updatedUser: UserProfile = {
+        ...prev,
+        coins: currentCoins - cost,
+        unlockedChallengeIds: [...(prev.unlockedChallengeIds || []), challengeId],
+      };
+
+      setUser(updatedUser);
+
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser);
+      }
+
+      return { success: true };
     },
     [firebaseUser]
   );
@@ -695,6 +839,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deleteAccount,
         recordMatchResult,
         completeDailyChallenge,
+        unlockArchiveChallenge,
       }}
     >
       {children}

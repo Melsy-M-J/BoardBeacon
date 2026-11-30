@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { GameAudioContext } from '../contexts/AudioContext';
 import { ThemeContext } from '../contexts/ThemeContext';
-import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut } from 'lucide-react';
+import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins } from 'lucide-react';
 
 interface HeaderProps {
   currentView: 'lobby' | 'challenges' | 'profile' | 'leaderboard';
@@ -75,8 +75,18 @@ export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
           <Flame className="w-3.5 h-3.5 text-orange-400 fill-current" />
           <span>Daily</span>
           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/40 hidden md:inline-block">
-            {user.dailyStreak || 1}d
+            {user.dailyStreak ?? 0}d
           </span>
+        </button>
+
+        {/* Coins Balance Indicator */}
+        <button
+          onClick={() => setView('challenges')}
+          className="px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-semibold hidden sm:flex items-center gap-1 bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 hover:bg-yellow-500/20 transition-colors"
+          title="Coins (+10 per challenge, +20 per badge · 100 unlocks past puzzles)"
+        >
+          <Coins className="w-3.5 h-3.5 text-yellow-400" />
+          <span className="font-mono font-bold text-[11px]">{user.coins ?? 0}</span>
         </button>
 
         <button

@@ -15,6 +15,8 @@ View your app in AI Studio: https://ai.studio/apps/drive/1NFjIEVtVH_CjrkDAOf-HSd
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+2. Configure Firebase locally (kept out of Git via `.gitignore`):
+   - Copy `.env.example` to `.env.local` and fill in your `VITE_FIREBASE_*` values (or copy `firebase-applet-config.example.json` to `firebase-applet-config.json`).
+   - In Google Cloud Console → APIs & Services → Credentials, restrict your Firebase Browser API key to your allowed website HTTP referrers and Firebase/Identity Toolkit APIs.
 3. Run the app:
    `npm run dev`

@@ -1,5 +1,9 @@
 import { DailyChallenge, Badge } from '../types/challenges';
 
+export const CHALLENGE_COMPLETION_COINS = 10;
+export const BADGE_EARNED_COINS = 20;
+export const ARCHIVE_UNLOCK_COST = 100;
+
 export const ALL_BADGES: Badge[] = [
   {
     id: 'daily_starter',

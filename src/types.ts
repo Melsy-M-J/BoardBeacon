@@ -77,6 +77,7 @@ export interface UserProfile {
   aiDifficulty?: AIDifficulty;
   seenGuideIds?: string[];
   points: number;
+  coins: number;
   dailyStreak: number;
   lastChallengeDate?: string;
   loginStreak?: number;
@@ -89,6 +90,7 @@ export interface UserProfile {
     streakDay: number;
   };
   completedChallengeIds: string[];
+  unlockedChallengeIds: string[];
   unlockedBadges: Badge[];
   stats: Record<GameId, UserStats>;
   globalStats: UserStats;
