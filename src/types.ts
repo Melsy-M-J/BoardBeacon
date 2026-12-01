@@ -64,6 +64,27 @@ export interface LeaderboardPlayer {
   isPublic: boolean;
 }
 
+export interface CoinTransaction {
+  id: string;
+  type: 'credit' | 'debit';
+  amount: number;
+  reason: string;
+  category: 'challenge' | 'badge' | 'archive_unlock';
+  timestamp: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  gameId: GameId;
+  gameName: string;
+  date: number;
+  result: 'win' | 'loss' | 'draw';
+  turns: number;
+  durationSeconds: number;
+  difficulty?: AIDifficulty;
+  moveHistorySummary?: string[];
+}
+
 export interface UserProfile {
   id: string;
   username: string;
@@ -91,19 +112,10 @@ export interface UserProfile {
   };
   completedChallengeIds: string[];
   unlockedChallengeIds: string[];
+  coinTransactions: CoinTransaction[];
   unlockedBadges: Badge[];
   stats: Record<GameId, UserStats>;
   globalStats: UserStats;
-  recentGames: Array<{
-    id: string;
-    gameId: GameId;
-    gameName: string;
-    date: number;
-    result: 'win' | 'loss' | 'draw';
-    turns: number;
-    durationSeconds: number;
-    difficulty?: AIDifficulty;
-    moveHistorySummary?: string[];
-  }>;
+  recentGames: MatchHistoryEntry[];
 }
 

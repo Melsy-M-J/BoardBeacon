@@ -13,6 +13,8 @@ import MahjongGame from './games/mahjong/MahjongGame';
 import Header from './components/Header';
 import ProfilePage from './components/ProfilePage';
 import Leaderboard from './components/Leaderboard';
+import CoinHistoryPage from './components/CoinHistoryPage';
+import MatchHistoryPage from './components/MatchHistoryPage';
 import ChallengesHub from './components/challenges/ChallengesHub';
 import DailyChallengeView from './components/challenges/DailyChallengeView';
 import AuthModal from './components/auth/AuthModal';
@@ -34,7 +36,7 @@ import {
   MahjongIcon,
 } from './components/icons';
 
-type View = 'lobby' | 'challenges' | 'profile' | 'leaderboard';
+type View = 'lobby' | 'challenges' | 'profile' | 'leaderboard' | 'coins' | 'matches';
 
 const AppContent: React.FC = () => {
   const {
@@ -260,6 +262,7 @@ const AppContent: React.FC = () => {
           <ChallengesHub
             onSelectChallenge={handleSelectChallenge}
             onBackToLobby={handleBackToLobby}
+            onOpenCoins={() => setCurrentView('coins')}
           />
         );
       case 'profile':
@@ -267,6 +270,22 @@ const AppContent: React.FC = () => {
           <ProfilePage
             onBack={() => setCurrentView('lobby')}
             onDeleteRequest={() => setDeleteModalOpen(true)}
+            onOpenCoins={() => setCurrentView('coins')}
+            onOpenMatches={() => setCurrentView('matches')}
+          />
+        );
+      case 'coins':
+        return (
+          <CoinHistoryPage
+            onBack={() => setCurrentView('lobby')}
+            onOpenChallenges={() => setCurrentView('challenges')}
+          />
+        );
+      case 'matches':
+        return (
+          <MatchHistoryPage
+            onBack={() => setCurrentView('lobby')}
+            onSelectGame={handleSelectGame}
           />
         );
       case 'leaderboard':
@@ -278,6 +297,7 @@ const AppContent: React.FC = () => {
             games={GAMES}
             onSelectGame={handleSelectGame}
             onOpenChallenges={() => setCurrentView('challenges')}
+            onOpenMatches={() => setCurrentView('matches')}
             aiDifficulty={aiDifficulty}
             onSetAiDifficulty={handleSetAiDifficulty}
           />

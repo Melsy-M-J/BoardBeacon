@@ -132,6 +132,10 @@
         "unlockedChallengeIds": {
           "type": "array"
         },
+        "coinTransactions": {
+          "type": "array",
+          "description": "Recent coin credit and debit ledger entries (max 200)."
+        },
         "seenGuideIds": {
           "type": "array"
         },
@@ -169,6 +173,7 @@
         "totalLoginDays",
         "completedChallengeIds",
         "unlockedChallengeIds",
+        "coinTransactions",
         "seenGuideIds",
         "unlockedBadges",
         "stats",

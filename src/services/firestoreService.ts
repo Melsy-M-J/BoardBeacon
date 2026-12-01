@@ -2,6 +2,9 @@ import {
   doc,
   getDoc,
   getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
   collection,
   query,
   where,
@@ -15,8 +18,10 @@ import { User } from 'firebase/auth';
 import {
   AIDifficulty,
   Badge,
+  CoinTransaction,
   GameId,
   LeaderboardPlayer,
+  MatchHistoryEntry,
   ThemeId,
   UserAccountDetails,
   UserProfile,
@@ -33,6 +38,54 @@ const VALID_THEMES: ThemeId[] = [
 ];
 
 const VALID_DIFFICULTIES: AIDifficulty[] = ['Easy', 'Medium', 'Hard', 'Impossible'];
+
+const REQUIRED_PROGRESS_KEYS = [
+  'uid',
+  'username',
+  'avatar',
+  'soundEnabled',
+  'theme',
+  'aiDifficulty',
+  'points',
+  'coins',
+  'dailyStreak',
+  'lastChallengeDate',
+  'loginStreak',
+  'bestLoginStreak',
+  'lastLoginDate',
+  'totalLoginDays',
+  'completedChallengeIds',
+  'unlockedChallengeIds',
+  'coinTransactions',
+  'seenGuideIds',
+  'unlockedBadges',
+  'stats',
+  'globalStats',
+  'recentGames',
+  'updatedAt',
+] as const;
+
+const ALLOWED_PROGRESS_KEYS = new Set<string>([...REQUIRED_PROGRESS_KEYS, 'lastLoginBonus']);
+
+const REQUIRED_LEADERBOARD_KEYS = [
+  'uid',
+  'username',
+  'avatar',
+  'points',
+  'gamesPlayed',
+  'gamesWon',
+  'bestStreak',
+  'isPublic',
+  'updatedAt',
+] as const;
+
+const ALLOWED_LEADERBOARD_KEYS = new Set<string>(REQUIRED_LEADERBOARD_KEYS);
+
+function isPermissionDeniedError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code || '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return code === 'permission-denied' || msg.includes('Missing or insufficient permissions');
+}
 
 const ALL_GAME_IDS: GameId[] = [
   'tic-tac-toe',
@@ -106,6 +159,21 @@ function sanitizeBadge(b: Badge): Badge {
   };
 }
 
+function sanitizeCoinTransaction(tx: Partial<CoinTransaction>): CoinTransaction {
+  const validCategory =
+    tx.category === 'challenge' || tx.category === 'badge' || tx.category === 'archive_unlock'
+      ? tx.category
+      : 'challenge';
+  return {
+    id: String(tx.id || `coin_${Date.now()}`).slice(0, 128),
+    type: tx.type === 'debit' ? 'debit' : 'credit',
+    amount: Math.max(1, Number(tx.amount) || 1),
+    reason: String(tx.reason || 'Coin adjustment').trim().slice(0, 200) || 'Coin adjustment',
+    category: validCategory,
+    timestamp: Math.max(1, Number(tx.timestamp) || Date.now()),
+  };
+}
+
 function sanitizeRecentGame(g: UserProfile['recentGames'][number]) {
   return {
     id: String(g.id).replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128),
@@ -156,6 +224,7 @@ export function buildDefaultUserProfile(
     totalLoginDays: 0,
     completedChallengeIds: [],
     unlockedChallengeIds: [],
+    coinTransactions: [],
     unlockedBadges: [],
     globalStats: { ...DEFAULT_STATS },
     stats: sanitizeAllGameStats(),
@@ -185,6 +254,9 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     unlockedChallengeIds: (profile.unlockedChallengeIds || [])
       .slice(0, 500)
       .map((id) => String(id).slice(0, 128)),
+    coinTransactions: (profile.coinTransactions || [])
+      .slice(0, 200)
+      .map(sanitizeCoinTransaction),
     seenGuideIds: (profile.seenGuideIds || [])
       .slice(0, 30)
       .map((id) => String(id).slice(0, 64)),
@@ -253,6 +325,9 @@ function hydrateProfileFromDoc(
     unlockedChallengeIds: Array.isArray(data.unlockedChallengeIds)
       ? data.unlockedChallengeIds
       : [],
+    coinTransactions: Array.isArray(data.coinTransactions)
+      ? data.coinTransactions.slice(0, 200).map(sanitizeCoinTransaction)
+      : [],
     unlockedBadges: Array.isArray(data.unlockedBadges) ? data.unlockedBadges : [],
     stats: sanitizeAllGameStats(data.stats),
     globalStats: sanitizeStatsMap(data.globalStats),
@@ -291,6 +366,26 @@ export async function ensureUserDocuments(
   }
 
   if (anchorSnap.exists() && privateSnap.exists() && progressSnap.exists()) {
+    const anchorData = anchorSnap.data() as Record<string, any>;
+    const anchorKeys = Object.keys(anchorData);
+    const anchorNeedsReplace =
+      anchorData.uid !== uid ||
+      anchorData.role !== 'player' ||
+      anchorKeys.some((k) => !['uid', 'role', 'createdAt', 'updatedAt'].includes(k));
+    if (anchorNeedsReplace) {
+      try {
+        await deleteDoc(anchorRef);
+        await setDoc(anchorRef, {
+          uid,
+          role: 'player',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+      }
+    }
+
     const progressData = progressSnap.data() as Record<string, any>;
     const profile = hydrateProfileFromDoc(
       uid,
@@ -299,39 +394,65 @@ export async function ensureUserDocuments(
       authProvider
     );
 
-    if (
-      progressData.coins === undefined ||
-      !Array.isArray(progressData.unlockedChallengeIds)
+    const progressKeys = Object.keys(progressData);
+    const hasExtraProgressKeys =
+      progressData.uid !== uid || progressKeys.some((k) => !ALLOWED_PROGRESS_KEYS.has(k));
+    const missingRequiredProgressKeys = REQUIRED_PROGRESS_KEYS.some(
+      (k) => progressData[k] === undefined
+    );
+
+    if (hasExtraProgressKeys) {
+      try {
+        await deleteDoc(progressRef);
+        await setDoc(progressRef, buildProgressFirestorePayload(uid, profile));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `users/${uid}/progress/state`);
+      }
+    } else if (
+      missingRequiredProgressKeys ||
+      typeof progressData.lastChallengeDate !== 'string' ||
+      !Array.isArray(progressData.unlockedChallengeIds) ||
+      !Array.isArray(progressData.coinTransactions)
     ) {
       await saveUserProgress(uid, profile);
     }
+
+    const leaderboardNeedsReplace =
+      leaderboardSnap.exists() &&
+      (() => {
+        const lbData = leaderboardSnap.data() as Record<string, any>;
+        const lbKeys = Object.keys(lbData);
+        return (
+          lbData.uid !== uid ||
+          lbKeys.some((k) => !ALLOWED_LEADERBOARD_KEYS.has(k)) ||
+          REQUIRED_LEADERBOARD_KEYS.some((k) => lbData[k] === undefined)
+        );
+      })();
 
     const privateData = privateSnap.data() as Record<string, any>;
     if (
       privateData.emailVerified !== firebaseUser.emailVerified ||
       privateData.email !== (firebaseUser.email || '')
     ) {
-      const batch = writeBatch(db);
-      batch.update(privateRef, {
-        email: (firebaseUser.email || privateData.email || '').slice(0, 254),
-        emailVerified: Boolean(firebaseUser.emailVerified),
-        updatedAt: serverTimestamp(),
-      });
-      if (!leaderboardSnap.exists()) {
-        batch.set(leaderboardRef, buildLeaderboardPayload(uid, profile));
-      }
       try {
-        await batch.commit();
+        await updateDoc(privateRef, {
+          email: (firebaseUser.email || privateData.email || '').slice(0, 254),
+          emailVerified: Boolean(firebaseUser.emailVerified),
+          updatedAt: serverTimestamp(),
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/private/account`);
       }
-    } else if (!leaderboardSnap.exists()) {
+    }
+
+    if (!leaderboardSnap.exists() || leaderboardNeedsReplace) {
       try {
-        const batch = writeBatch(db);
-        batch.set(leaderboardRef, buildLeaderboardPayload(uid, profile));
-        await batch.commit();
+        if (leaderboardNeedsReplace) {
+          await deleteDoc(leaderboardRef);
+        }
+        await setDoc(leaderboardRef, buildLeaderboardPayload(uid, profile));
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `leaderboard/${uid}`);
+        handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
       }
     }
 
@@ -497,6 +618,7 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     totalLoginDays: fullPayload.totalLoginDays,
     completedChallengeIds: fullPayload.completedChallengeIds,
     unlockedChallengeIds: fullPayload.unlockedChallengeIds,
+    coinTransactions: fullPayload.coinTransactions,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -508,14 +630,34 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     progressUpdate.lastLoginBonus = fullPayload.lastLoginBonus;
   }
 
-  const batch = writeBatch(db);
-  batch.update(progressRef, progressUpdate);
-  batch.update(leaderboardRef, buildLeaderboardPayload(uid, profile));
+  try {
+    await updateDoc(progressRef, progressUpdate);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await deleteDoc(progressRef);
+        await setDoc(progressRef, fullPayload);
+      } catch (migrationError) {
+        handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+    }
+  }
 
   try {
-    await batch.commit();
+    await setDoc(leaderboardRef, buildLeaderboardPayload(uid, profile));
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+    if (isPermissionDeniedError(error)) {
+      try {
+        await deleteDoc(leaderboardRef);
+        await setDoc(leaderboardRef, buildLeaderboardPayload(uid, profile));
+      } catch (migrationError) {
+        handleFirestoreError(migrationError, OperationType.WRITE, `leaderboard/${uid}`);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
+    }
   }
 }
 
@@ -559,6 +701,7 @@ export async function recordMatchToDatabase(
     totalLoginDays: fullPayload.totalLoginDays,
     completedChallengeIds: fullPayload.completedChallengeIds,
     unlockedChallengeIds: fullPayload.unlockedChallengeIds,
+    coinTransactions: fullPayload.coinTransactions,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -570,15 +713,43 @@ export async function recordMatchToDatabase(
     progressUpdate.lastLoginBonus = fullPayload.lastLoginBonus;
   }
 
-  const batch = writeBatch(db);
-  batch.set(matchRef, matchPayload);
-  batch.update(progressRef, progressUpdate);
-  batch.update(leaderboardRef, buildLeaderboardPayload(uid, updatedProfile));
-
+  // 1. Write the match document first so match history is preserved independently
   try {
-    await batch.commit();
+    await setDoc(matchRef, matchPayload);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/matches/${cleanMatchId}`);
+    handleFirestoreError(error, OperationType.CREATE, `users/${uid}/matches/${cleanMatchId}`);
+  }
+
+  // 2. Update progress/state (migrating cleanly if an older document had legacy keys)
+  try {
+    await updateDoc(progressRef, progressUpdate);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await deleteDoc(progressRef);
+        await setDoc(progressRef, fullPayload);
+      } catch (migrationError) {
+        handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+    }
+  }
+
+  // 3. Upsert leaderboard summary (migrating cleanly if an older doc lacked uid or had legacy keys)
+  try {
+    await setDoc(leaderboardRef, buildLeaderboardPayload(uid, updatedProfile));
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await deleteDoc(leaderboardRef);
+        await setDoc(leaderboardRef, buildLeaderboardPayload(uid, updatedProfile));
+      } catch (migrationError) {
+        handleFirestoreError(migrationError, OperationType.WRITE, `leaderboard/${uid}`);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
+    }
   }
 }
 
@@ -591,7 +762,7 @@ export async function resetUserProgressInDatabase(
   const matchesCol = collection(db, 'users', uid, 'matches');
 
   try {
-    const matchesSnap = await getDocs(query(matchesCol, where('uid', '==', uid), limit(100)));
+    const matchesSnap = await getDocs(query(matchesCol, where('uid', '==', uid), limit(450)));
     const batch = writeBatch(db);
     matchesSnap.forEach((d) => batch.delete(d.ref));
 
@@ -607,6 +778,7 @@ export async function resetUserProgressInDatabase(
       totalLoginDays: fullPayload.totalLoginDays,
       completedChallengeIds: fullPayload.completedChallengeIds,
       unlockedChallengeIds: fullPayload.unlockedChallengeIds,
+      coinTransactions: fullPayload.coinTransactions,
       seenGuideIds: fullPayload.seenGuideIds,
       unlockedBadges: fullPayload.unlockedBadges,
       stats: fullPayload.stats,
@@ -622,10 +794,44 @@ export async function resetUserProgressInDatabase(
     }
 
     batch.update(progressRef, resetUpdate);
-    batch.update(leaderboardRef, buildLeaderboardPayload(uid, freshProfile));
+    batch.set(leaderboardRef, buildLeaderboardPayload(uid, freshProfile));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}/progress/state`);
+  }
+}
+
+export async function fetchUserMatches(uid: string): Promise<MatchHistoryEntry[]> {
+  const path = `users/${uid}/matches`;
+  const q = query(collection(db, 'users', uid, 'matches'), where('uid', '==', uid), limit(500));
+  try {
+    const snap = await getDocs(q);
+    const matches: MatchHistoryEntry[] = snap.docs.map((d) => {
+      const data = d.data();
+      const rawResult = data.result;
+      const result: MatchHistoryEntry['result'] =
+        rawResult === 'win' || rawResult === 'loss' || rawResult === 'draw' ? rawResult : 'draw';
+      const difficulty =
+        data.difficulty && VALID_DIFFICULTIES.includes(data.difficulty)
+          ? (data.difficulty as AIDifficulty)
+          : undefined;
+      return {
+        id: String(data.id || d.id),
+        gameId: (ALL_GAME_IDS.includes(data.gameId) ? data.gameId : 'tic-tac-toe') as GameId,
+        gameName: String(data.gameName || 'Board Game'),
+        date: Number(data.playedAt) || Date.now(),
+        result,
+        turns: Math.max(0, Number(data.turns) || 0),
+        durationSeconds: Math.max(0, Number(data.durationSeconds) || 0),
+        ...(difficulty ? { difficulty } : {}),
+        ...(Array.isArray(data.moveHistorySummary)
+          ? { moveHistorySummary: data.moveHistorySummary.map((line: unknown) => String(line)) }
+          : {}),
+      };
+    });
+    return matches.sort((a, b) => b.date - a.date);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 

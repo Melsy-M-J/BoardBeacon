@@ -10,11 +10,18 @@ import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak }
 interface ProfilePageProps {
   onBack: () => void;
   onDeleteRequest: () => void;
+  onOpenCoins?: () => void;
+  onOpenMatches?: () => void;
 }
 
 const AVATAR_OPTIONS = ['🎲', '♟️', '👑', '🚀', '🔥', '🎯', '🦁', '⭐'];
 
-export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteRequest }) => {
+export const ProfilePage: React.FC<ProfilePageProps> = ({
+  onBack,
+  onDeleteRequest,
+  onOpenCoins,
+  onOpenMatches,
+}) => {
   const { user, accountDetails, updateUsername, updateAvatar, updateTheme, signOutUser } = useContext(AuthContext);
   const { theme, setTheme, availableThemes } = useContext(ThemeContext);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -165,13 +172,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
                 {user.points || 0}
               </span>
             </div>
-            <div className="bg-slate-950/70 p-3 rounded-xl border border-yellow-500/20 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-500 block">Coins</span>
+            <button
+              type="button"
+              onClick={onOpenCoins}
+              className="bg-slate-950/70 hover:bg-slate-900 p-3 rounded-xl border border-yellow-500/25 hover:border-yellow-400/60 text-center transition-colors cursor-pointer group"
+              title="View coin additions and deductions"
+            >
+              <span className="text-[10px] uppercase font-bold text-slate-500 group-hover:text-yellow-300 block transition-colors">
+                Coins
+              </span>
               <span className="text-lg font-bold text-yellow-400 font-mono flex items-center justify-center gap-1">
                 <Coins className="w-4 h-4" />
                 {user.coins ?? 0}
               </span>
-            </div>
+            </button>
             <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Daily Streak</span>
               <span className="text-lg font-bold text-orange-400 font-mono flex items-center justify-center gap-1">
@@ -541,9 +555,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
 
       {/* Recent Matches */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col gap-4">
-        <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-          Recorded Match History ({user.recentGames?.length || 0})
-        </h3>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+            Recorded Match History (
+            {Math.max(user.globalStats?.gamesPlayed || 0, user.recentGames?.length || 0)})
+          </h3>
+          {onOpenMatches && (
+            <button
+              type="button"
+              onClick={onOpenMatches}
+              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 underline underline-offset-4 cursor-pointer"
+            >
+              View All Matches
+            </button>
+          )}
+        </div>
 
         {user.recentGames && user.recentGames.length > 0 ? (
           <div className="flex flex-col gap-2">
@@ -585,6 +611,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onDeleteReques
                 </div>
               </div>
             ))}
+            {onOpenMatches &&
+              (user.globalStats?.gamesPlayed || 0) > user.recentGames.length && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={onOpenMatches}
+                    className="text-xs text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    Showing latest {user.recentGames.length} of {user.globalStats.gamesPlayed} recorded matches · View all
+                  </button>
+                </div>
+              )}
           </div>
         ) : (
           <div className="text-center py-8 text-slate-500 text-xs">

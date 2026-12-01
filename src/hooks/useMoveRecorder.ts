@@ -35,6 +35,8 @@ export function useMoveRecorder<TBoardState>({
 
   const startTimeRef = useRef<number>(Date.now());
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const movesRef = useRef<MoveRecord<TBoardState>[]>([]);
+  const isGameOverRef = useRef<boolean>(false);
 
   // Helper for deep cloning without failing on standard objects
   function structuredCloneSafely<T>(item: T): T {
@@ -77,28 +79,28 @@ export function useMoveRecorder<TBoardState>({
       captured?: string | string[];
       metadata?: Record<string, any>;
     }) => {
-      setMoves((prevMoves) => {
-        const stepNumber = prevMoves.length + 1;
-        // Calculate turn number (every 2 half-moves usually = 1 round)
-        const turnNumber = Math.ceil(stepNumber / 2);
-        const newRecord: MoveRecord<TBoardState> = {
-          id: `move_${stepNumber}_${Date.now()}`,
-          stepNumber,
-          turnNumber,
-          player: moveData.player,
-          playerName: moveData.playerName,
-          playerType: moveData.playerType,
-          notation: moveData.notation,
-          action: moveData.action || 'Move',
-          description: moveData.description,
-          timestamp: Date.now(),
-          boardSnapshot: structuredCloneSafely(moveData.boardSnapshot),
-          highlightCells: moveData.highlightCells || [],
-          captured: moveData.captured,
-          metadata: moveData.metadata,
-        };
-        return [...prevMoves, newRecord];
-      });
+      const prevMoves = movesRef.current;
+      const stepNumber = prevMoves.length + 1;
+      const turnNumber = Math.ceil(stepNumber / 2);
+      const newRecord: MoveRecord<TBoardState> = {
+        id: `move_${stepNumber}_${Date.now()}`,
+        stepNumber,
+        turnNumber,
+        player: moveData.player,
+        playerName: moveData.playerName,
+        playerType: moveData.playerType,
+        notation: moveData.notation,
+        action: moveData.action || 'Move',
+        description: moveData.description,
+        timestamp: Date.now(),
+        boardSnapshot: structuredCloneSafely(moveData.boardSnapshot),
+        highlightCells: moveData.highlightCells || [],
+        captured: moveData.captured,
+        metadata: moveData.metadata,
+      };
+      const nextMoves = [...prevMoves, newRecord];
+      movesRef.current = nextMoves;
+      setMoves(nextMoves);
     },
     []
   );
@@ -110,6 +112,10 @@ export function useMoveRecorder<TBoardState>({
       winnerName?: string;
       reason: string;
     }) => {
+      if (isGameOverRef.current) return;
+      isGameOverRef.current = true;
+
+      const latestMoves = movesRef.current;
       const now = Date.now();
       const durationSeconds = Math.max(1, Math.round((now - startTimeRef.current) / 1000));
       const finalResult: GameResult = {
@@ -119,23 +125,25 @@ export function useMoveRecorder<TBoardState>({
         reason: result.reason,
         startedAt: startTimeRef.current,
         endedAt: now,
-        totalTurns: moves.length,
+        totalTurns: latestMoves.length,
         durationSeconds,
       };
 
       setIsGameOver(true);
       setGameResult(finalResult);
       if (onGameEnd) {
-        onGameEnd(finalResult, moves);
+        onGameEnd(finalResult, latestMoves);
       }
     },
-    [moves, onGameEnd]
+    [onGameEnd]
   );
 
   // Reset entire recorder for a new game
   const resetGame = useCallback(
     (newInitialBoard: TBoardState) => {
       stopAutoplay();
+      movesRef.current = [];
+      isGameOverRef.current = false;
       setMoves([]);
       const clonedInitial = structuredCloneSafely(newInitialBoard);
       setBaseInitialBoard(clonedInitial);

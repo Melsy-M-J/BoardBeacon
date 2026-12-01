@@ -24,6 +24,7 @@ interface GameLobbyProps {
   games: Game[];
   onSelectGame: (gameId: GameId) => void;
   onOpenChallenges?: () => void;
+  onOpenMatches?: () => void;
   aiDifficulty?: AIDifficulty;
   onSetAiDifficulty?: (d: AIDifficulty) => void;
 }
@@ -32,6 +33,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
   games,
   onSelectGame,
   onOpenChallenges,
+  onOpenMatches,
   aiDifficulty = 'Medium',
   onSetAiDifficulty,
 }) => {
@@ -393,11 +395,45 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[var(--theme-text-primary)] flex items-center gap-2">
               <History className="w-4 h-4 text-[var(--theme-accent-primary)]" />
-              <span>Recently Completed Matches</span>
+              <span
+                onClick={onOpenMatches}
+                onKeyDown={(e) => {
+                  if (onOpenMatches && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onOpenMatches();
+                  }
+                }}
+                role={onOpenMatches ? 'button' : undefined}
+                tabIndex={onOpenMatches ? 0 : undefined}
+                title={onOpenMatches ? 'View all previous matches' : undefined}
+                className={
+                  onOpenMatches
+                    ? 'cursor-pointer hover:text-[var(--theme-accent-primary)] hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent-primary)] rounded'
+                    : undefined
+                }
+              >
+                Recently Completed Matches
+              </span>
             </h3>
-            <span className="text-xs text-[var(--theme-text-secondary)]">
-              {user.recentGames.length} recorded
-            </span>
+            {(() => {
+              const totalRecorded = Math.max(
+                user.globalStats?.gamesPlayed || 0,
+                user.recentGames.length
+              );
+              return onOpenMatches ? (
+                <button
+                  type="button"
+                  onClick={onOpenMatches}
+                  className="text-xs text-[var(--theme-text-secondary)] hover:text-[var(--theme-accent-primary)] transition-colors cursor-pointer"
+                >
+                  {totalRecorded} recorded · View all
+                </button>
+              ) : (
+                <span className="text-xs text-[var(--theme-text-secondary)]">
+                  {totalRecorded} recorded
+                </span>
+              );
+            })()}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

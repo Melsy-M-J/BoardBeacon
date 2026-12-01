@@ -20,6 +20,7 @@ import {
   Badge,
   ThemeId,
   AIDifficulty,
+  CoinTransaction,
 } from '../types';
 import {
   ALL_BADGES,
@@ -76,6 +77,30 @@ function normalizeBrokenDailyStreak(profile: UserProfile): {
   return { updatedProfile: profile, changed: false };
 }
 
+function buildCoinTransaction(params: {
+  type: 'credit' | 'debit';
+  amount: number;
+  reason: string;
+  category: 'challenge' | 'badge' | 'archive_unlock';
+  timestamp?: number;
+}): CoinTransaction {
+  return {
+    id: `coin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type: params.type,
+    amount: Math.max(1, Math.round(params.amount)),
+    reason: params.reason.slice(0, 200),
+    category: params.category,
+    timestamp: params.timestamp ?? Date.now(),
+  };
+}
+
+function appendCoinTransactions(
+  existing: CoinTransaction[] | undefined,
+  entries: CoinTransaction[]
+): CoinTransaction[] {
+  return [...entries, ...(existing || [])].slice(0, 200);
+}
+
 function applyDailyLoginCheck(profile: UserProfile): {
   updatedProfile: UserProfile;
   changed: boolean;
@@ -106,8 +131,19 @@ function applyDailyLoginCheck(profile: UserProfile): {
 
   const { newBadgesToUnlock } = evaluateAllAchievements(updated);
   if (newBadgesToUnlock.length > 0) {
+    const now = Date.now();
+    const badgeTransactions = newBadgesToUnlock.map((badge, idx) =>
+      buildCoinTransaction({
+        type: 'credit',
+        amount: BADGE_EARNED_COINS,
+        reason: `Earned Badge: ${badge.name}`,
+        category: 'badge',
+        timestamp: now + idx,
+      })
+    );
     updated.unlockedBadges = [...(updated.unlockedBadges || []), ...newBadgesToUnlock];
     updated.coins = (updated.coins || 0) + newBadgesToUnlock.length * BADGE_EARNED_COINS;
+    updated.coinTransactions = appendCoinTransactions(updated.coinTransactions, badgeTransactions);
   }
 
   return { updatedProfile: updated, changed: true };
@@ -174,7 +210,10 @@ interface AuthContextType {
     difficulty?: AIDifficulty;
     moveHistorySummary?: string[];
   }) => void;
-  completeDailyChallenge: (challenge: DailyChallenge) => {
+  completeDailyChallenge: (
+    challenge: DailyChallenge,
+    options?: { skipSave?: boolean }
+  ) => {
     pointsAwarded: number;
     coinsAwarded: number;
     newBadges: Badge[];
@@ -182,7 +221,8 @@ interface AuthContextType {
   };
   unlockArchiveChallenge: (
     challengeId: string,
-    cost?: number
+    cost?: number,
+    metadata?: { title?: string; date?: string }
   ) => { success: boolean; error?: string };
 }
 
@@ -259,9 +299,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let shouldSave = streakCheck.changed || loginChanged;
 
     if (achCheck.newBadgesToUnlock.length > 0) {
+      const now = Date.now();
+      const badgeTransactions = achCheck.newBadgesToUnlock.map((badge, idx) =>
+        buildCoinTransaction({
+          type: 'credit',
+          amount: BADGE_EARNED_COINS,
+          reason: `Earned Badge: ${badge.name}`,
+          category: 'badge',
+          timestamp: now + idx,
+        })
+      );
       finalProfile = {
         ...updatedProfile,
         coins: (updatedProfile.coins || 0) + achCheck.newBadgesToUnlock.length * BADGE_EARNED_COINS,
+        coinTransactions: appendCoinTransactions(updatedProfile.coinTransactions, badgeTransactions),
         unlockedBadges: [...updatedProfile.unlockedBadges, ...achCheck.newBadgesToUnlock],
       };
       shouldSave = true;
@@ -271,6 +322,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await saveUserProgress(fbUser.uid, finalProfile);
     }
 
+    userRef.current = finalProfile;
     setUser(finalProfile);
     setAccountDetails(details);
     setAuthStatus('authorized');
@@ -279,6 +331,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeProgressRef.current();
     }
     unsubscribeProgressRef.current = subscribeToUserProgress(fbUser, authProvider, (liveProfile) => {
+      userRef.current = liveProfile;
       setUser(liveProfile);
     });
   }, []);
@@ -287,6 +340,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isFirebaseConfigured || !auth) {
       setFirebaseUser(null);
       setAccountDetails(null);
+      userRef.current = initialProfile;
       setUser(initialProfile);
       setAuthError(
         'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json to sign in.'
@@ -304,6 +358,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!fbUser) {
         setFirebaseUser(null);
         setAccountDetails(null);
+        userRef.current = initialProfile;
         setUser(initialProfile);
         setAuthStatus('unauthenticated');
         return;
@@ -353,8 +408,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         streakCheck.updatedProfile
       );
       if (streakCheck.changed || loginChanged) {
+        userRef.current = updatedProfile;
         setUser(updatedProfile);
-        void saveUserProgress(firebaseUser.uid, updatedProfile);
+        void saveUserProgress(firebaseUser.uid, updatedProfile).catch((err) => {
+          console.error('Failed to save daily rollover progress:', err);
+        });
       }
     };
     window.addEventListener('focus', checkDayRollover);
@@ -511,6 +569,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const clean = username.trim().slice(0, 32);
       if (!clean) return;
       const next = { ...userRef.current, username: clean };
+      userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateFirebaseProfile(firebaseUser, { displayName: clean }).catch(() => {});
@@ -523,6 +582,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateAvatar = useCallback(
     (avatar: string) => {
       const next = { ...userRef.current, avatar };
+      userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateUserPreferences(firebaseUser.uid, { avatar }, next);
@@ -534,6 +594,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateTheme = useCallback(
     (theme: ThemeId) => {
       const next = { ...userRef.current, theme };
+      userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateUserPreferences(firebaseUser.uid, { theme });
@@ -545,6 +606,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateAiDifficulty = useCallback(
     (aiDifficulty: AIDifficulty) => {
       const next = { ...userRef.current, aiDifficulty };
+      userRef.current = next;
       setUser(next);
       try {
         localStorage.setItem('boardbeacon_ai_difficulty', aiDifficulty);
@@ -562,6 +624,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (current.includes(gameId)) return;
       const updatedGuides = [...current, gameId];
       const next = { ...userRef.current, seenGuideIds: updatedGuides };
+      userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateUserPreferences(firebaseUser.uid, { seenGuideIds: updatedGuides });
@@ -573,6 +636,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleSound = useCallback(() => {
     const soundEnabled = !userRef.current.soundEnabled;
     const next = { ...userRef.current, soundEnabled };
+    userRef.current = next;
     setUser(next);
     if (firebaseUser?.uid && firebaseUser.emailVerified) {
       void updateUserPreferences(firebaseUser.uid, { soundEnabled });
@@ -588,6 +652,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       current.authProvider || 'password'
     );
     const { updatedProfile } = applyDailyLoginCheck(fresh);
+    userRef.current = updatedProfile;
     setUser(updatedProfile);
     if (firebaseUser?.uid && firebaseUser.emailVerified) {
       void resetUserProgressInDatabase(firebaseUser.uid, updatedProfile);
@@ -666,22 +731,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
       if (newBadgesToUnlock.length > 0) {
+        const now = Date.now();
+        const badgeTransactions = newBadgesToUnlock.map((badge, idx) =>
+          buildCoinTransaction({
+            type: 'credit',
+            amount: BADGE_EARNED_COINS,
+            reason: `Earned Badge: ${badge.name}`,
+            category: 'badge',
+            timestamp: now + idx,
+          })
+        );
         updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
         updatedUser.coins =
           (updatedUser.coins || 0) + newBadgesToUnlock.length * BADGE_EARNED_COINS;
+        updatedUser.coinTransactions = appendCoinTransactions(
+          updatedUser.coinTransactions,
+          badgeTransactions
+        );
       }
 
+      userRef.current = updatedUser;
       setUser(updatedUser);
 
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void recordMatchToDatabase(firebaseUser.uid, newRecentGame, updatedUser);
+        void recordMatchToDatabase(firebaseUser.uid, newRecentGame, updatedUser).catch((err) => {
+          console.error('Failed to record match to Firestore:', err);
+        });
       }
     },
     [firebaseUser]
   );
 
   const completeDailyChallenge = useCallback(
-    (challenge: DailyChallenge) => {
+    (challenge: DailyChallenge, options?: { skipSave?: boolean }) => {
       const prev = userRef.current;
       const today = getTodayDateString();
       const pointsToAward = challenge.points || 100;
@@ -749,6 +831,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const coinsAwarded =
         CHALLENGE_COMPLETION_COINS + newlyEarnedBadges.length * BADGE_EARNED_COINS;
+      const now = Date.now();
+      const newTransactions: CoinTransaction[] = [
+        buildCoinTransaction({
+          type: 'credit',
+          amount: CHALLENGE_COMPLETION_COINS,
+          reason: isTodayChallenge
+            ? `Completed Today's Daily Challenge: ${challenge.title}`
+            : `Completed Previous-Day Puzzle (${challenge.date}): ${challenge.title}`,
+          category: 'challenge',
+          timestamp: now,
+        }),
+        ...newlyEarnedBadges.map((badge, idx) =>
+          buildCoinTransaction({
+            type: 'credit',
+            amount: BADGE_EARNED_COINS,
+            reason: `Earned Badge: ${badge.name}`,
+            category: 'badge',
+            timestamp: now + idx + 1,
+          })
+        ),
+      ];
 
       const updatedUser: UserProfile = {
         ...prev,
@@ -757,13 +860,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dailyStreak: newStreak,
         lastChallengeDate: nextLastChallengeDate,
         completedChallengeIds: [...prev.completedChallengeIds, challenge.id],
+        coinTransactions: appendCoinTransactions(prev.coinTransactions, newTransactions),
         unlockedBadges: currentBadges,
       };
 
+      userRef.current = updatedUser;
       setUser(updatedUser);
 
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void saveUserProgress(firebaseUser.uid, updatedUser);
+      if (!options?.skipSave && firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+          console.error('Failed to save daily challenge progress:', err);
+        });
       }
 
       return {
@@ -777,7 +884,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const unlockArchiveChallenge = useCallback(
-    (challengeId: string, cost: number = ARCHIVE_UNLOCK_COST) => {
+    (
+      challengeId: string,
+      cost: number = ARCHIVE_UNLOCK_COST,
+      metadata?: { title?: string; date?: string }
+    ) => {
       const prev = userRef.current;
       if (
         prev.completedChallengeIds.includes(challengeId) ||
@@ -794,16 +905,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
+      const reasonTitle = metadata?.title
+        ? `Unlocked Previous-Day Puzzle: ${metadata.title}${metadata.date ? ` (${metadata.date})` : ''}`
+        : `Unlocked Previous-Day Puzzle (${challengeId})`;
+
+      const debitTx = buildCoinTransaction({
+        type: 'debit',
+        amount: cost,
+        reason: reasonTitle,
+        category: 'archive_unlock',
+        timestamp: Date.now(),
+      });
+
       const updatedUser: UserProfile = {
         ...prev,
         coins: currentCoins - cost,
         unlockedChallengeIds: [...(prev.unlockedChallengeIds || []), challengeId],
+        coinTransactions: appendCoinTransactions(prev.coinTransactions, [debitTx]),
       };
 
+      userRef.current = updatedUser;
       setUser(updatedUser);
 
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void saveUserProgress(firebaseUser.uid, updatedUser);
+        void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+          console.error('Failed to save archive unlock:', err);
+        });
       }
 
       return { success: true };

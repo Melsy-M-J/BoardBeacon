@@ -32,7 +32,7 @@ const PIECE_SYMBOLS: Record<string, string> = {
 export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challenge, onBack }) => {
   const { playMoveSound, playWinSound, playLoseSound, soundEnabled, toggleSound } =
     useContext(GameAudioContext);
-  const { user, completeDailyChallenge } = useContext(AuthContext);
+  const { user, completeDailyChallenge, recordMatchResult } = useContext(AuthContext);
 
   const [showHint, setShowHint] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -153,14 +153,23 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     gameId: challenge.gameId,
     gameName: `Daily: ${challenge.title}`,
     initialBoard: challenge.puzzleData,
-    onGameEnd: (result) => {
+    onGameEnd: (result, moves) => {
       if (result.winner === 'player1') {
         playWinSound();
+        recordMatchResult({
+          gameId: challenge.gameId,
+          gameName: `Daily: ${challenge.title}`.slice(0, 64),
+          result: 'win',
+          turns: moves.length,
+          durationSeconds: result.durationSeconds,
+          moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
+        });
       }
     },
   });
 
   const handleChallengeSuccess = (moveNotation: string, moveDesc: string) => {
+    if (isSuccess || recorder.isGameOver) return;
     setIsSuccess(true);
     playWinSound();
     try {
@@ -171,7 +180,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       });
     } catch {}
 
-    const result = completeDailyChallenge(challenge);
+    const result = completeDailyChallenge(challenge, { skipSave: true });
     setEarnedPoints(result.pointsAwarded);
     setEarnedCoins(result.coinsAwarded);
     setEarnedBadges(result.newBadges);
