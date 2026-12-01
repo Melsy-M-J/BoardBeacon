@@ -6,6 +6,7 @@ import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palett
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
+import { PaginationControls } from './PaginationControls';
 
 interface ProfilePageProps {
   onBack: () => void;
@@ -27,6 +28,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
   const [achievementFilter, setAchievementFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
+  const [matchPage, setMatchPage] = useState(1);
+  const [matchPageSize, setMatchPageSize] = useState(5);
 
   const achievementSummary = evaluateAllAchievements(user);
   const filteredAchievements = achievementSummary.evaluations.filter((ev) => {
@@ -60,6 +63,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     user.globalStats.gamesPlayed > 0
       ? Math.round((user.globalStats.gamesWon / user.globalStats.gamesPlayed) * 100)
       : 0;
+
+  const recentGames = user.recentGames || [];
+  const totalMatchPages = Math.max(1, Math.ceil(recentGames.length / matchPageSize));
+  const safeMatchPage = Math.min(matchPage, totalMatchPages);
+  const paginatedRecentGames = recentGames.slice(
+    (safeMatchPage - 1) * matchPageSize,
+    safeMatchPage * matchPageSize
+  );
 
   return (
     <div className="w-full flex flex-col gap-6 animate-fade-in pb-12">
@@ -554,11 +565,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       </div>
 
       {/* Recent Matches */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col gap-4">
+      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col gap-4 overflow-hidden">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-sm font-bold text-white uppercase tracking-wider">
             Recorded Match History (
-            {Math.max(user.globalStats?.gamesPlayed || 0, user.recentGames?.length || 0)})
+            {Math.max(user.globalStats?.gamesPlayed || 0, recentGames.length)})
           </h3>
           {onOpenMatches && (
             <button
@@ -571,9 +582,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           )}
         </div>
 
-        {user.recentGames && user.recentGames.length > 0 ? (
+        {recentGames.length > 0 ? (
+          <>
           <div className="flex flex-col gap-2">
-            {user.recentGames.map((match) => (
+            {paginatedRecentGames.map((match) => (
               <div
                 key={match.id}
                 className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between flex-wrap gap-2 text-xs"
@@ -612,18 +624,33 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
             ))}
             {onOpenMatches &&
-              (user.globalStats?.gamesPlayed || 0) > user.recentGames.length && (
+              (user.globalStats?.gamesPlayed || 0) > recentGames.length && (
                 <div className="pt-2 text-center">
                   <button
                     type="button"
                     onClick={onOpenMatches}
                     className="text-xs text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
                   >
-                    Showing latest {user.recentGames.length} of {user.globalStats.gamesPlayed} recorded matches · View all
+                    Showing latest {recentGames.length} of {user.globalStats.gamesPlayed} recorded matches · View all
                   </button>
                 </div>
               )}
           </div>
+          <div className="-mx-6 -mb-6 mt-2">
+            <PaginationControls
+              currentPage={safeMatchPage}
+              pageSize={matchPageSize}
+              totalItems={recentGames.length}
+              onPageChange={setMatchPage}
+              onPageSizeChange={(size) => {
+                setMatchPageSize(size);
+                setMatchPage(1);
+              }}
+              itemLabel="matches"
+              selectId="profile-matches-page-size-select"
+            />
+          </div>
+          </>
         ) : (
           <div className="text-center py-8 text-slate-500 text-xs">
             No matches recorded yet. Play any game in the lobby to log moves and review matches!

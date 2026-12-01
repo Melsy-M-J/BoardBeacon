@@ -4,6 +4,7 @@ import { ThemeContext } from '../contexts/ThemeContext';
 import { GameId, MatchHistoryEntry } from '../types';
 import { fetchUserMatches } from '../services/firestoreService';
 import { ArrowLeft, ArrowUpDown, ChevronDown, ChevronUp, History, Play, Search } from 'lucide-react';
+import { PaginationControls } from './PaginationControls';
 
 interface MatchHistoryPageProps {
   onBack: () => void;
@@ -59,6 +60,8 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('date-desc');
   const [expandedMatchIds, setExpandedMatchIds] = useState<Record<string, boolean>>({});
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   const loadMatches = useCallback(async () => {
     if (!firebaseUser?.uid) return;
@@ -144,6 +147,14 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
     });
   }, [allMatches, resultFilter, gameFilter, searchQuery, sortBy]);
 
+  const totalPages = Math.max(1, Math.ceil(displayedMatches.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedMatches = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return displayedMatches.slice(start, start + pageSize);
+  }, [displayedMatches, safePage, pageSize]);
+
   const toggleExpand = (id: string) => {
     setExpandedMatchIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -153,6 +164,7 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
     setGameFilter('all');
     setSearchQuery('');
     setSortBy('date-desc');
+    setCurrentPage(1);
   };
 
   return (
@@ -266,7 +278,10 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setResultFilter(tab.id)}
+                  onClick={() => {
+                    setResultFilter(tab.id);
+                    setCurrentPage(1);
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     resultFilter === tab.id
                       ? currentTheme.category === 'light'
@@ -285,7 +300,10 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
               <select
                 aria-label="Filter by game"
                 value={gameFilter}
-                onChange={(e) => setGameFilter(e.target.value)}
+                onChange={(e) => {
+                  setGameFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 style={{
                   backgroundColor: 'var(--theme-bg-canvas)',
                   borderColor: 'var(--theme-border-hairline)',
@@ -327,7 +345,10 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
                 type="text"
                 placeholder="Search matches..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
                 style={{
                   backgroundColor: 'var(--theme-bg-canvas)',
                   borderColor: 'var(--theme-border-hairline)',
@@ -350,7 +371,10 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
               <select
                 id="matches-sort-select"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                onChange={(e) => {
+                  setSortBy(e.target.value as SortOption);
+                  setCurrentPage(1);
+                }}
                 style={{
                   backgroundColor: 'var(--theme-bg-canvas)',
                   borderColor: 'var(--theme-border-hairline)',
@@ -392,8 +416,9 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
 
         {/* Matches Rows */}
         {displayedMatches.length > 0 ? (
+          <>
           <ul className="divide-y divide-[var(--theme-border-hairline)]">
-            {displayedMatches.map((match) => {
+            {paginatedMatches.map((match) => {
               const isExpanded = Boolean(expandedMatchIds[match.id]);
               const moveCount = match.moveHistorySummary?.length || 0;
               const resultColor =
@@ -486,6 +511,19 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
               );
             })}
           </ul>
+          <PaginationControls
+            currentPage={safePage}
+            pageSize={pageSize}
+            totalItems={displayedMatches.length}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            }}
+            itemLabel="matches"
+            selectId="matches-page-size-select"
+          />
+          </>
         ) : (
           <div className="px-6 py-12 text-center flex flex-col items-center gap-3">
             <History className="w-9 h-9 text-[var(--theme-accent-primary)]" />

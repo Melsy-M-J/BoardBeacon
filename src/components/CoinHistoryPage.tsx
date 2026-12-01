@@ -8,6 +8,7 @@ import {
   CHALLENGE_COMPLETION_COINS,
 } from '../services/challengeService';
 import { ArrowLeft, ArrowUpDown, Coins } from 'lucide-react';
+import { PaginationControls } from './PaginationControls';
 
 interface CoinHistoryPageProps {
   onBack: () => void;
@@ -55,6 +56,8 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
   const { currentTheme } = useContext(ThemeContext);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('time-desc');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   const transactions = user.coinTransactions || [];
   const currentBalance = user.coins ?? 0;
@@ -100,6 +103,14 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
       }
     });
   }, [transactions, typeFilter, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(displayedTransactions.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedTransactions = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return displayedTransactions.slice(start, start + pageSize);
+  }, [displayedTransactions, safePage, pageSize]);
 
   return (
     <div className="w-full flex flex-col gap-6 pb-12 animate-fade-in">
@@ -193,7 +204,10 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setTypeFilter(tab.id)}
+                onClick={() => {
+                  setTypeFilter(tab.id);
+                  setCurrentPage(1);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   typeFilter === tab.id
                     ? 'bg-[var(--theme-accent-primary)] text-slate-950'
@@ -217,7 +231,10 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
             <select
               id="coin-sort-select"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortOption);
+                setCurrentPage(1);
+              }}
               style={{
                 backgroundColor: 'var(--theme-bg-canvas)',
                 borderColor: 'var(--theme-border-hairline)',
@@ -251,8 +268,9 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
 
         {/* Transaction Rows */}
         {displayedTransactions.length > 0 ? (
+          <>
           <ul className="divide-y divide-[var(--theme-border-hairline)]">
-            {displayedTransactions.map((tx) => {
+            {paginatedTransactions.map((tx) => {
               const isCredit = tx.type === 'credit';
               return (
                 <li
@@ -288,6 +306,19 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
               );
             })}
           </ul>
+          <PaginationControls
+            currentPage={safePage}
+            pageSize={pageSize}
+            totalItems={displayedTransactions.length}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            }}
+            itemLabel="entries"
+            selectId="coin-page-size-select"
+          />
+          </>
         ) : (
           <div className="px-6 py-12 text-center flex flex-col items-center gap-3">
             <Coins className="w-9 h-9 text-yellow-400/70" />
@@ -316,7 +347,10 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => setTypeFilter('all')}
+                onClick={() => {
+                  setTypeFilter('all');
+                  setCurrentPage(1);
+                }}
                 className="mt-1 px-4 py-2 rounded-xl bg-[var(--theme-bg-canvas)] border border-[var(--theme-border-hairline)] text-[var(--theme-text-primary)] font-semibold text-xs hover:border-[var(--theme-accent-primary)] transition-colors cursor-pointer"
               >
                 Show All Transactions

@@ -377,29 +377,29 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
               </div>
             </div>
 
-            {/* Action Buttons: Swapped CSS between Return to Game Lobby (Primary) and Review Moves (Subtle Link) */}
+            {/* Action Buttons: Primary Play Again and Secondary Grid with Return to Game Lobby & Copy Log */}
             <div className="w-full flex flex-col gap-2 pt-2">
               <button
                 onClick={() => {
                   setShowFinishedModal(false);
-                  onBackToLobby();
+                  onRestartGame();
                 }}
                 className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Return to Game Lobby</span>
+                <RotateCcw className="w-4 h-4" />
+                <span>Play Again</span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => {
                     setShowFinishedModal(false);
-                    onRestartGame();
+                    onBackToLobby();
                   }}
                   className="py-2.5 px-3 rounded-xl bg-[var(--theme-bg-canvas)]/80 hover:bg-[var(--theme-bg-canvas)] text-[var(--theme-text-primary)] font-semibold text-xs border border-[var(--theme-border-hairline)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Play Again</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Return to Game Lobby</span>
                 </button>
 
                 <button
