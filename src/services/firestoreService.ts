@@ -97,6 +97,102 @@ function isNotFoundError(error: unknown): boolean {
   return code === 'not-found' || msg.includes('No document to update');
 }
 
+function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unknown>): string[] {
+  const fails: string[] = [];
+  const req = [
+    'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
+    'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
+    'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays',
+    'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
+    'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt',
+  ];
+  const allowed = new Set([...req, 'lastLoginBonus']);
+  const keys = Object.keys(data);
+  const missing = req.filter((k) => !(k in data));
+  const extra = keys.filter((k) => !allowed.has(k));
+  if (missing.length) fails.push(`missing:${missing.join(',')}`);
+  if (extra.length) fails.push(`extra:${extra.join(',')}`);
+  if (typeof data.uid !== 'string' || !/^[a-zA-Z0-9_\-]+$/.test(data.uid) || data.uid !== uid) fails.push('uid');
+  if (typeof data.username !== 'string' || data.username.length < 1 || data.username.length > 32) fails.push(`username(${String(data.username).length})`);
+  if (typeof data.avatar !== 'string' || data.avatar.length < 1 || data.avatar.length > 16) fails.push(`avatar(${String(data.avatar).length})`);
+  if (typeof data.soundEnabled !== 'boolean') fails.push('soundEnabled');
+  if (!VALID_THEMES.includes(data.theme as ThemeId)) fails.push(`theme(${String(data.theme)})`);
+  if (!VALID_DIFFICULTIES.includes(data.aiDifficulty as AIDifficulty)) fails.push(`aiDifficulty(${String(data.aiDifficulty)})`);
+  for (const nf of ['points', 'coins', 'dailyStreak', 'bestDailyStreak', 'loginStreak', 'bestLoginStreak', 'totalLoginDays']) {
+    const v = data[nf];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) fails.push(`${nf}(${String(v)})`);
+  }
+  if (typeof data.lastChallengeDate !== 'string' || data.lastChallengeDate.length > 20) fails.push('lastChallengeDate');
+  if (typeof data.lastLoginDate !== 'string' || data.lastLoginDate.length > 20) fails.push('lastLoginDate');
+  const sad = data.streakActivityDates;
+  if (!Array.isArray(sad) || sad.length > 365 || (sad.length > 0 && (typeof sad[0] !== 'string' || sad[0].length > 20))) fails.push('streakActivityDates');
+  if ('lastLoginBonus' in data) {
+    const b = data.lastLoginBonus as Record<string, unknown>;
+    const bk = b ? Object.keys(b) : [];
+    const expectedBKeys = ['date', 'pointsAwarded', 'streakDay'];
+    const hasExactBKeys =
+      bk.length === 3 && expectedBKeys.every((k) => k in b) && bk.every((k) => expectedBKeys.includes(k));
+    if (
+      !b ||
+      typeof b !== 'object' ||
+      !hasExactBKeys ||
+      typeof b.date !== 'string' ||
+      b.date.length > 20 ||
+      typeof b.pointsAwarded !== 'number' ||
+      !Number.isFinite(b.pointsAwarded) ||
+      b.pointsAwarded < 0 ||
+      typeof b.streakDay !== 'number' ||
+      !Number.isFinite(b.streakDay) ||
+      b.streakDay < 0
+    ) {
+      fails.push('lastLoginBonus');
+    }
+  }
+  const cTx = data.coinTransactions as Array<Record<string, unknown>>;
+  if (!Array.isArray(cTx) || cTx.length > 200) fails.push('coinTxArr');
+  else if (cTx.length > 0) {
+    const c = cTx[0];
+    if (!c || typeof c.id !== 'string' || c.id.length < 1 || c.id.length > 128 || (c.type !== 'credit' && c.type !== 'debit') || typeof c.amount !== 'number' || c.amount <= 0 || typeof c.reason !== 'string' || c.reason.length < 1 || c.reason.length > 200 || !['challenge', 'badge', 'archive_unlock'].includes(String(c.category)) || typeof c.timestamp !== 'number' || c.timestamp <= 0) {
+      fails.push('coinTx[0]');
+    }
+  }
+  const xTx = data.xpTransactions as Array<Record<string, unknown>>;
+  if (!Array.isArray(xTx) || xTx.length > 200) fails.push('xpTxArr');
+  else if (xTx.length > 0) {
+    const x = xTx[0];
+    if (!x || typeof x.id !== 'string' || x.id.length < 1 || x.id.length > 128 || typeof x.amount !== 'number' || x.amount <= 0 || typeof x.reason !== 'string' || x.reason.length < 1 || x.reason.length > 200 || !['challenge', 'daily_login', 'welcome_bonus', 'match'].includes(String(x.category)) || typeof x.timestamp !== 'number' || x.timestamp <= 0) {
+      fails.push('xpTx[0]');
+    }
+  }
+  const badges = data.unlockedBadges as Array<Record<string, unknown>>;
+  if (!Array.isArray(badges) || badges.length > 100 || (badges.length > 0 && (!badges[0] || typeof badges[0].id !== 'string' || badges[0].id.length > 64))) fails.push('unlockedBadges');
+  for (const [arrName, maxLen, itemMax] of [
+    ['completedChallengeIds', 500, 128],
+    ['unlockedChallengeIds', 500, 128],
+    ['seenGuideIds', 30, 64],
+  ] as const) {
+    const arr = data[arrName];
+    if (!Array.isArray(arr) || arr.length > maxLen || (arr.length > 0 && (typeof arr[0] !== 'string' || arr[0].length > itemMax))) {
+      fails.push(arrName);
+    }
+  }
+  const games = data.recentGames as Array<Record<string, unknown>>;
+  if (!Array.isArray(games) || games.length > 20 || (games.length > 0 && (!games[0] || typeof games[0].id !== 'string' || games[0].id.length > 128))) fails.push('recentGames');
+  const stats = data.stats as Record<string, unknown>;
+  if (!stats || typeof stats !== 'object' || Object.keys(stats).length > 15) fails.push('stats');
+  const gs = data.globalStats as Record<string, unknown>;
+  const expectedGsKeys = ['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'];
+  if (
+    !gs ||
+    typeof gs !== 'object' ||
+    Object.keys(gs).length !== 6 ||
+    expectedGsKeys.some((k) => typeof gs[k] !== 'number' || !Number.isFinite(gs[k] as number) || (gs[k] as number) < 0)
+  ) {
+    fails.push('globalStats');
+  }
+  return fails;
+}
+
 const ALL_GAME_IDS: GameId[] = [
   'tic-tac-toe',
   'connect-four',
@@ -708,10 +804,21 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     if (isNotFoundError(error) || isPermissionDeniedError(error)) {
       try {
         const existingSnap = await getDoc(progressRef);
-        if (existingSnap.exists()) {
+        const existed = existingSnap.exists();
+        const existingData = existed ? (existingSnap.data() as Record<string, unknown>) : null;
+        const existingInvalid =
+          !existingData ||
+          Object.keys(existingData).some((k) => !ALLOWED_PROGRESS_KEYS.has(k)) ||
+          REQUIRED_PROGRESS_KEYS.some((k) => existingData[k] === undefined) ||
+          diagnoseProgressPayloadForRules(uid, existingData).length > 0;
+        if (existed && existingInvalid) {
           await deleteDoc(progressRef);
         }
-        await setDoc(progressRef, fullPayload);
+        if (!existed || existingInvalid) {
+          await setDoc(progressRef, fullPayload);
+        } else {
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+        }
       } catch (migrationError) {
         handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
       }
@@ -734,6 +841,31 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
       handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
     }
   }
+}
+
+function summarizeNonPiiProgressShape(uid: string, data: Record<string, unknown>): string {
+  const cTx = Array.isArray(data.coinTransactions) ? (data.coinTransactions as Array<Record<string, unknown>>) : [];
+  const xTx = Array.isArray(data.xpTransactions) ? (data.xpTransactions as Array<Record<string, unknown>>) : [];
+  const badges = Array.isArray(data.unlockedBadges) ? (data.unlockedBadges as Array<Record<string, unknown>>) : [];
+  const games = Array.isArray(data.recentGames) ? (data.recentGames as Array<Record<string, unknown>>) : [];
+  const sad = Array.isArray(data.streakActivityDates) ? data.streakActivityDates : [];
+  const comp = Array.isArray(data.completedChallengeIds) ? data.completedChallengeIds : [];
+  const unl = Array.isArray(data.unlockedChallengeIds) ? data.unlockedChallengeIds : [];
+  const guides = Array.isArray(data.seenGuideIds) ? data.seenGuideIds : [];
+  const gs = (data.globalStats as Record<string, unknown>) || {};
+  const llb = data.lastLoginBonus as Record<string, unknown> | undefined;
+
+  const parts = [
+    `uidMatch=${data.uid === uid}`,
+    `arr=${sad.length}/${comp.length}/${unl.length}/${cTx.length}/${xTx.length}/${guides.length}/${badges.length}/${games.length}`,
+    `gs=${Object.keys(gs).sort().join(',')}:${gs.gamesPlayed},${gs.gamesWon},${gs.gamesLost},${gs.gamesDrawn},${gs.winStreak},${gs.bestStreak}`,
+    `llb=${llb ? Object.keys(llb).sort().join(',') : 'none'}`,
+    cTx.length > 0 ? `c0=${Object.keys(cTx[0] || {}).sort().join(',')}:${String(cTx[0]?.type)}/${String(cTx[0]?.category)}/${typeof cTx[0]?.amount}:${Number(cTx[0]?.amount)}` : 'c0=empty',
+    xTx.length > 0 ? `x0=${Object.keys(xTx[0] || {}).sort().join(',')}:${String(xTx[0]?.category)}/${typeof xTx[0]?.amount}:${Number(xTx[0]?.amount)}` : 'x0=empty',
+    badges.length > 0 ? `b0=${Object.keys(badges[0] || {}).sort().join(',')}:idLen=${String(badges[0]?.id || '').length}` : 'b0=empty',
+    games.length > 0 ? `g0=${Object.keys(games[0] || {}).sort().join(',')}:idLen=${String(games[0]?.id || '').length}` : 'g0=empty',
+  ];
+  return parts.join('; ');
 }
 
 export async function recordMatchToDatabase(
@@ -804,18 +936,42 @@ export async function recordMatchToDatabase(
   } catch (error) {
     if (isNotFoundError(error) || isPermissionDeniedError(error)) {
       let step = 'check_existing';
+      let existed = false;
+      let existingKeys = 'none';
+      let existingFails = 'none';
       try {
         const existingSnap = await getDoc(progressRef);
-        if (existingSnap.exists()) {
+        existed = existingSnap.exists();
+        const existingData = existed ? (existingSnap.data() as Record<string, unknown>) : null;
+        if (existed && existingData) {
+          existingKeys = Object.keys(existingData).sort().join(',');
+          const ef = diagnoseProgressPayloadForRules(uid, existingData);
+          existingFails = ef.join('|') || 'none';
+        }
+        const existingNeedsRecreate =
+          !existed ||
+          !existingData ||
+          Object.keys(existingData).some((k) => !ALLOWED_PROGRESS_KEYS.has(k)) ||
+          REQUIRED_PROGRESS_KEYS.some((k) => existingData[k] === undefined) ||
+          existingFails !== 'none';
+
+        if (existed && existingNeedsRecreate) {
           step = 'delete_legacy';
           await deleteDoc(progressRef);
         }
-        step = 'create_full';
-        await setDoc(progressRef, fullPayload);
+        if (existingNeedsRecreate) {
+          step = 'create_full';
+          await setDoc(progressRef, fullPayload);
+        } else {
+          step = 'update_valid_existing_rejected';
+          throw error;
+        }
       } catch (migrationError) {
         const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
         const origMsg = error instanceof Error ? error.message : String(error);
-        const diagMsg = `${errMsg} [step=${step}; orig=${origMsg}; keys=${Object.keys(fullPayload).length}; statsKeys=${Object.keys((fullPayload.stats as Record<string, unknown>) || {}).length}]`;
+        const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload);
+        const shape = summarizeNonPiiProgressShape(uid, fullPayload);
+        const diagMsg = `${errMsg} [step=${step}; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; orig=${origMsg}; fails=${ruleFails.join('|') || 'none'}; ${shape}]`;
         handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
       }
     } else {
