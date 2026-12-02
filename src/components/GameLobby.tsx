@@ -198,7 +198,10 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
       )}
 
       {/* AI Difficulty Level Selector Section */}
-      <div className="relative rounded-3xl bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] p-5 sm:p-6 shadow-xl flex flex-col gap-4">
+      <div
+        ref={dropdownRef}
+        className="relative rounded-3xl bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] p-5 sm:p-6 shadow-xl flex flex-col gap-4"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--theme-border-hairline)] pb-4">
           <div className="flex items-start sm:items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[var(--theme-accent-primary)]/20 text-[var(--theme-accent-primary)] border border-[var(--theme-accent-primary)]/40 flex items-center justify-center flex-shrink-0 shadow-sm">
@@ -220,7 +223,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
           </div>
 
           {/* Interactive Dropdown Trigger */}
-          <div ref={dropdownRef} className="relative flex-shrink-0 self-start sm:self-auto z-30">
+          <div className="relative flex-shrink-0 self-start sm:self-auto z-30">
             <button
               type="button"
               id="ai-difficulty-dropdown-trigger"
@@ -277,6 +280,8 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
                 return (
                   <button
                     key={opt.id}
+                    type="button"
+                    aria-pressed={isSelected}
                     onClick={() => {
                       onSetAiDifficulty?.(opt.id);
                     }}
