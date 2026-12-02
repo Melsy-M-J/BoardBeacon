@@ -9,6 +9,7 @@ import {
   CHALLENGE_COMPLETION_COINS,
 } from '../../services/challengeService';
 import { DailyChallenge } from '../../types/challenges';
+import { getRankProgress } from '../../services/xpService';
 import { AuthContext } from '../../contexts/AuthContext';
 import Badge from '../Badge';
 import {
@@ -29,11 +30,15 @@ interface ChallengesHubProps {
   onSelectChallenge: (challenge: DailyChallenge) => void;
   onBackToLobby: () => void;
   onOpenCoins?: () => void;
+  onOpenStreak?: () => void;
+  onOpenXp?: () => void;
 }
 
 export const ChallengesHub: React.FC<ChallengesHubProps> = ({
   onSelectChallenge,
   onOpenCoins,
+  onOpenStreak,
+  onOpenXp,
 }) => {
   const { user, unlockArchiveChallenge } = useContext(AuthContext);
 
@@ -58,19 +63,13 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
   const coins = user.coins ?? 0;
 
   // Calculate player rank title based on total points
-  const points = user.points || 0;
-  const rankTitle =
-    points >= 1000
-      ? 'Beacon Grandmaster'
-      : points >= 600
-      ? 'Tactical Master'
-      : points >= 300
-      ? 'Beacon Knight'
-      : 'Novice Challenger';
-
-  const nextTierPoints =
-    points >= 1000 ? 1000 : points >= 600 ? 1000 : points >= 300 ? 600 : 300;
-  const progressPercent = Math.min(100, Math.round((points / nextTierPoints) * 100));
+  const {
+    points,
+    currentTier,
+    nextTierPoints,
+    progressPercent,
+  } = getRankProgress(user.points || 0);
+  const rankTitle = currentTier.title;
 
   const handleConfirmUnlock = () => {
     if (!pendingUnlockChallenge) return;
@@ -95,8 +94,12 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
       {/* Top Header & Streak Stats Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Streak Card */}
-        <div className="bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] rounded-3xl p-5 shadow-xl flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onOpenStreak}
+          className="bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] hover:border-orange-400/60 rounded-3xl p-5 shadow-xl flex flex-col justify-between gap-2.5 text-left transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between w-full gap-2">
             <div className="flex items-center gap-3">
               <div
                 className={`w-11 h-11 rounded-2xl flex items-center justify-center border ${
@@ -116,12 +119,17 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
                 </span>
               </div>
             </div>
-            <span className="text-[11px] font-mono font-bold text-orange-400/90">
-              {streakWeekProgress}/7d
-            </span>
+            <div className="text-right">
+              <span className="text-[11px] font-semibold text-orange-400/80 group-hover:text-orange-300 block">
+                Calendar →
+              </span>
+              <span className="text-[10px] font-mono font-bold text-orange-400/90">
+                {streakWeekProgress}/7d
+              </span>
+            </div>
           </div>
 
-          <div>
+          <div className="w-full">
             <div className="w-full bg-[var(--theme-bg-canvas)]/80 h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-gradient-to-r from-orange-500 to-amber-400 h-full rounded-full transition-all duration-500"
@@ -134,7 +142,7 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
                 : 'Complete today’s puzzle 7 days in a row'}
             </span>
           </div>
-        </div>
+        </button>
 
         {/* Coins Balance Card */}
         <button
@@ -166,26 +174,42 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
         </button>
 
         {/* Challenge Points & Rank Card */}
-        <div className="bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] rounded-3xl p-5 shadow-xl flex flex-col justify-between">
-          <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onOpenXp}
+          className="bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] hover:border-amber-400/60 rounded-3xl p-5 shadow-xl flex flex-col justify-between text-left transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between w-full gap-2">
             <span className="text-[10px] uppercase font-bold text-[var(--theme-text-secondary)] tracking-wider">
               Total Points & Rank
             </span>
-            <span className="text-xs font-bold text-amber-400 font-mono">{points} XP</span>
+            <span className="text-[11px] font-semibold text-amber-400/80 group-hover:text-amber-300">
+              XP Log →
+            </span>
           </div>
 
-          <div className="flex items-center justify-between mt-1">
-            <span className="text-base font-extrabold text-[var(--theme-text-primary)]">{rankTitle}</span>
-            <span className="text-[11px] text-[var(--theme-text-secondary)] font-mono">Next: {nextTierPoints}</span>
+          <div className="flex items-center justify-between w-full mt-1 gap-2">
+            <span className="text-base font-extrabold text-[var(--theme-text-primary)] truncate">
+              {rankTitle}
+            </span>
+            <span className="text-xs font-bold text-amber-400 font-mono shrink-0">
+              {points} XP
+            </span>
           </div>
 
-          <div className="w-full bg-[var(--theme-bg-canvas)]/80 h-2 rounded-full overflow-hidden mt-2">
-            <div
-              className="bg-gradient-to-r from-[var(--theme-accent-primary)] to-amber-400 h-full rounded-full transition-all duration-500"
-              style={{ width: `${progressPercent}%` }}
-            />
+          <div className="w-full mt-2">
+            <div className="w-full bg-[var(--theme-bg-canvas)]/80 h-2 rounded-full overflow-hidden">
+              <div
+                className="bg-gradient-to-r from-[var(--theme-accent-primary)] to-amber-400 h-full rounded-full transition-all duration-500"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-[var(--theme-text-secondary)] mt-1">
+              <span>XP rules & title tiers</span>
+              <span className="font-mono">Next: {nextTierPoints}</span>
+            </div>
           </div>
-        </div>
+        </button>
 
         {/* Countdown to Next Drop */}
         <div className="bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] rounded-3xl p-5 shadow-xl flex items-center justify-between">

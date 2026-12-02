@@ -26,6 +26,7 @@ import {
   UserAccountDetails,
   UserProfile,
   UserStats,
+  XpTransaction,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 
@@ -49,7 +50,9 @@ const REQUIRED_PROGRESS_KEYS = [
   'points',
   'coins',
   'dailyStreak',
+  'bestDailyStreak',
   'lastChallengeDate',
+  'streakActivityDates',
   'loginStreak',
   'bestLoginStreak',
   'lastLoginDate',
@@ -57,6 +60,7 @@ const REQUIRED_PROGRESS_KEYS = [
   'completedChallengeIds',
   'unlockedChallengeIds',
   'coinTransactions',
+  'xpTransactions',
   'seenGuideIds',
   'unlockedBadges',
   'stats',
@@ -85,6 +89,12 @@ function isPermissionDeniedError(error: unknown): boolean {
   const code = (error as { code?: string })?.code || '';
   const msg = error instanceof Error ? error.message : String(error);
   return code === 'permission-denied' || msg.includes('Missing or insufficient permissions');
+}
+
+function isNotFoundError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code || '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return code === 'not-found' || msg.includes('No document to update');
 }
 
 const ALL_GAME_IDS: GameId[] = [
@@ -174,6 +184,23 @@ function sanitizeCoinTransaction(tx: Partial<CoinTransaction>): CoinTransaction 
   };
 }
 
+function sanitizeXpTransaction(tx: Partial<XpTransaction>): XpTransaction {
+  const validCategory: XpTransaction['category'] =
+    tx.category === 'challenge' ||
+    tx.category === 'daily_login' ||
+    tx.category === 'welcome_bonus' ||
+    tx.category === 'match'
+      ? tx.category
+      : 'challenge';
+  return {
+    id: String(tx.id || `xp_${Date.now()}`).slice(0, 128),
+    amount: Math.max(1, Number(tx.amount) || 1),
+    reason: String(tx.reason || 'XP Reward').trim().slice(0, 200) || 'XP Reward',
+    category: validCategory,
+    timestamp: Math.max(1, Number(tx.timestamp) || Date.now()),
+  };
+}
+
 function sanitizeRecentGame(g: UserProfile['recentGames'][number]) {
   return {
     id: String(g.id).replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128),
@@ -217,7 +244,9 @@ export function buildDefaultUserProfile(
     points: 120,
     coins: 0,
     dailyStreak: 0,
+    bestDailyStreak: 0,
     lastChallengeDate: '',
+    streakActivityDates: [],
     loginStreak: 0,
     bestLoginStreak: 0,
     lastLoginDate: '',
@@ -225,6 +254,15 @@ export function buildDefaultUserProfile(
     completedChallengeIds: [],
     unlockedChallengeIds: [],
     coinTransactions: [],
+    xpTransactions: [
+      {
+        id: 'xp_welcome_bonus',
+        amount: 120,
+        reason: 'Starting Challenger Bonus (Profile Created)',
+        category: 'welcome_bonus',
+        timestamp: Date.now(),
+      },
+    ],
     unlockedBadges: [],
     globalStats: { ...DEFAULT_STATS },
     stats: sanitizeAllGameStats(),
@@ -243,7 +281,16 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     points: Math.max(0, Number(profile.points) || 0),
     coins: Math.max(0, Number(profile.coins) || 0),
     dailyStreak: Math.max(0, Number(profile.dailyStreak) || 0),
+    bestDailyStreak: Math.max(
+      0,
+      Number(profile.bestDailyStreak) || 0,
+      Number(profile.dailyStreak) || 0
+    ),
     lastChallengeDate: String(profile.lastChallengeDate || '').slice(0, 20),
+    streakActivityDates: (profile.streakActivityDates || [])
+      .map((d) => String(d).trim().slice(0, 20))
+      .filter(Boolean)
+      .slice(0, 365),
     loginStreak: Math.max(0, Number(profile.loginStreak) || 0),
     bestLoginStreak: Math.max(0, Number(profile.bestLoginStreak) || 0),
     lastLoginDate: String(profile.lastLoginDate || '').slice(0, 20),
@@ -257,6 +304,9 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     coinTransactions: (profile.coinTransactions || [])
       .slice(0, 200)
       .map(sanitizeCoinTransaction),
+    xpTransactions: (profile.xpTransactions || [])
+      .slice(0, 200)
+      .map(sanitizeXpTransaction),
     seenGuideIds: (profile.seenGuideIds || [])
       .slice(0, 30)
       .map((id) => String(id).slice(0, 64)),
@@ -313,7 +363,15 @@ function hydrateProfileFromDoc(
     points: Number(data.points) || 0,
     coins: Math.max(0, Number(data.coins) || 0),
     dailyStreak: data.dailyStreak !== undefined ? Math.max(0, Number(data.dailyStreak) || 0) : 0,
+    bestDailyStreak: Math.max(
+      0,
+      Number(data.bestDailyStreak) || 0,
+      Number(data.dailyStreak) || 0
+    ),
     lastChallengeDate: data.lastChallengeDate || '',
+    streakActivityDates: Array.isArray(data.streakActivityDates)
+      ? data.streakActivityDates.map((d: unknown) => String(d).slice(0, 20)).slice(0, 365)
+      : [],
     loginStreak: Number(data.loginStreak) || 0,
     bestLoginStreak: Number(data.bestLoginStreak) || 0,
     lastLoginDate: data.lastLoginDate || '',
@@ -327,6 +385,9 @@ function hydrateProfileFromDoc(
       : [],
     coinTransactions: Array.isArray(data.coinTransactions)
       ? data.coinTransactions.slice(0, 200).map(sanitizeCoinTransaction)
+      : [],
+    xpTransactions: Array.isArray(data.xpTransactions)
+      ? data.xpTransactions.slice(0, 200).map(sanitizeXpTransaction)
       : [],
     unlockedBadges: Array.isArray(data.unlockedBadges) ? data.unlockedBadges : [],
     stats: sanitizeAllGameStats(data.stats),
@@ -411,8 +472,11 @@ export async function ensureUserDocuments(
     } else if (
       missingRequiredProgressKeys ||
       typeof progressData.lastChallengeDate !== 'string' ||
+      typeof progressData.bestDailyStreak !== 'number' ||
+      !Array.isArray(progressData.streakActivityDates) ||
       !Array.isArray(progressData.unlockedChallengeIds) ||
-      !Array.isArray(progressData.coinTransactions)
+      !Array.isArray(progressData.coinTransactions) ||
+      !Array.isArray(progressData.xpTransactions)
     ) {
       await saveUserProgress(uid, profile);
     }
@@ -480,15 +544,20 @@ export async function ensureUserDocuments(
     authProvider
   );
 
-  const batch = writeBatch(db);
   if (!anchorSnap.exists()) {
-    batch.set(anchorRef, {
-      uid,
-      role: 'player',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await setDoc(anchorRef, {
+        uid,
+        role: 'player',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+    }
   }
+
+  const batch = writeBatch(db);
   if (!privateSnap.exists()) {
     batch.set(privateRef, {
       uid,
@@ -611,7 +680,9 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     points: fullPayload.points,
     coins: fullPayload.coins,
     dailyStreak: fullPayload.dailyStreak,
+    bestDailyStreak: fullPayload.bestDailyStreak,
     lastChallengeDate: fullPayload.lastChallengeDate,
+    streakActivityDates: fullPayload.streakActivityDates,
     loginStreak: fullPayload.loginStreak,
     bestLoginStreak: fullPayload.bestLoginStreak,
     lastLoginDate: fullPayload.lastLoginDate,
@@ -619,6 +690,7 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     completedChallengeIds: fullPayload.completedChallengeIds,
     unlockedChallengeIds: fullPayload.unlockedChallengeIds,
     coinTransactions: fullPayload.coinTransactions,
+    xpTransactions: fullPayload.xpTransactions,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -633,9 +705,12 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
   try {
     await updateDoc(progressRef, progressUpdate);
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
+    if (isNotFoundError(error) || isPermissionDeniedError(error)) {
       try {
-        await deleteDoc(progressRef);
+        const existingSnap = await getDoc(progressRef);
+        if (existingSnap.exists()) {
+          await deleteDoc(progressRef);
+        }
         await setDoc(progressRef, fullPayload);
       } catch (migrationError) {
         handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
@@ -694,7 +769,9 @@ export async function recordMatchToDatabase(
     points: fullPayload.points,
     coins: fullPayload.coins,
     dailyStreak: fullPayload.dailyStreak,
+    bestDailyStreak: fullPayload.bestDailyStreak,
     lastChallengeDate: fullPayload.lastChallengeDate,
+    streakActivityDates: fullPayload.streakActivityDates,
     loginStreak: fullPayload.loginStreak,
     bestLoginStreak: fullPayload.bestLoginStreak,
     lastLoginDate: fullPayload.lastLoginDate,
@@ -702,6 +779,7 @@ export async function recordMatchToDatabase(
     completedChallengeIds: fullPayload.completedChallengeIds,
     unlockedChallengeIds: fullPayload.unlockedChallengeIds,
     coinTransactions: fullPayload.coinTransactions,
+    xpTransactions: fullPayload.xpTransactions,
     seenGuideIds: fullPayload.seenGuideIds,
     unlockedBadges: fullPayload.unlockedBadges,
     stats: fullPayload.stats,
@@ -720,16 +798,25 @@ export async function recordMatchToDatabase(
     handleFirestoreError(error, OperationType.CREATE, `users/${uid}/matches/${cleanMatchId}`);
   }
 
-  // 2. Update progress/state (migrating cleanly if an older document had legacy keys)
+  // 2. Update progress/state (creating or migrating cleanly if missing or legacy keys exist)
   try {
     await updateDoc(progressRef, progressUpdate);
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
+    if (isNotFoundError(error) || isPermissionDeniedError(error)) {
+      let step = 'check_existing';
       try {
-        await deleteDoc(progressRef);
+        const existingSnap = await getDoc(progressRef);
+        if (existingSnap.exists()) {
+          step = 'delete_legacy';
+          await deleteDoc(progressRef);
+        }
+        step = 'create_full';
         await setDoc(progressRef, fullPayload);
       } catch (migrationError) {
-        handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
+        const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
+        const origMsg = error instanceof Error ? error.message : String(error);
+        const diagMsg = `${errMsg} [step=${step}; orig=${origMsg}; keys=${Object.keys(fullPayload).length}; statsKeys=${Object.keys((fullPayload.stats as Record<string, unknown>) || {}).length}]`;
+        handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
       }
     } else {
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
@@ -771,7 +858,9 @@ export async function resetUserProgressInDatabase(
       points: fullPayload.points,
       coins: fullPayload.coins,
       dailyStreak: fullPayload.dailyStreak,
+      bestDailyStreak: fullPayload.bestDailyStreak,
       lastChallengeDate: fullPayload.lastChallengeDate,
+      streakActivityDates: fullPayload.streakActivityDates,
       loginStreak: fullPayload.loginStreak,
       bestLoginStreak: fullPayload.bestLoginStreak,
       lastLoginDate: fullPayload.lastLoginDate,
@@ -779,6 +868,7 @@ export async function resetUserProgressInDatabase(
       completedChallengeIds: fullPayload.completedChallengeIds,
       unlockedChallengeIds: fullPayload.unlockedChallengeIds,
       coinTransactions: fullPayload.coinTransactions,
+      xpTransactions: fullPayload.xpTransactions,
       seenGuideIds: fullPayload.seenGuideIds,
       unlockedBadges: fullPayload.unlockedBadges,
       stats: fullPayload.stats,

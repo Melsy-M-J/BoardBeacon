@@ -15,6 +15,8 @@ import ProfilePage from './components/ProfilePage';
 import Leaderboard from './components/Leaderboard';
 import CoinHistoryPage from './components/CoinHistoryPage';
 import MatchHistoryPage from './components/MatchHistoryPage';
+import StreakCalendarPage from './components/StreakCalendarPage';
+import XpHistoryPage from './components/XpHistoryPage';
 import ChallengesHub from './components/challenges/ChallengesHub';
 import DailyChallengeView from './components/challenges/DailyChallengeView';
 import AuthModal from './components/auth/AuthModal';
@@ -36,7 +38,15 @@ import {
   MahjongIcon,
 } from './components/icons';
 
-type View = 'lobby' | 'challenges' | 'profile' | 'leaderboard' | 'coins' | 'matches';
+type View =
+  | 'lobby'
+  | 'challenges'
+  | 'profile'
+  | 'leaderboard'
+  | 'coins'
+  | 'matches'
+  | 'streak'
+  | 'xp';
 
 const AppContent: React.FC = () => {
   const {
@@ -263,6 +273,22 @@ const AppContent: React.FC = () => {
             onSelectChallenge={handleSelectChallenge}
             onBackToLobby={handleBackToLobby}
             onOpenCoins={() => setCurrentView('coins')}
+            onOpenStreak={() => setCurrentView('streak')}
+            onOpenXp={() => setCurrentView('xp')}
+          />
+        );
+      case 'streak':
+        return (
+          <StreakCalendarPage
+            onBack={() => setCurrentView('challenges')}
+            onSelectChallenge={handleSelectChallenge}
+          />
+        );
+      case 'xp':
+        return (
+          <XpHistoryPage
+            onBack={() => setCurrentView('challenges')}
+            onOpenChallenges={() => setCurrentView('challenges')}
           />
         );
       case 'profile':

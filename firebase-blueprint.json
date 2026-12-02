@@ -106,9 +106,17 @@
         "dailyStreak": {
           "type": "number"
         },
+        "bestDailyStreak": {
+          "type": "number",
+          "description": "Highest daily challenge streak achieved."
+        },
         "lastChallengeDate": {
           "type": "string",
           "maxLength": 20
+        },
+        "streakActivityDates": {
+          "type": "array",
+          "description": "YYYY-MM-DD dates when today's daily challenge was completed (max 365)."
         },
         "loginStreak": {
           "type": "number"
@@ -135,6 +143,10 @@
         "coinTransactions": {
           "type": "array",
           "description": "Recent coin credit and debit ledger entries (max 200)."
+        },
+        "xpTransactions": {
+          "type": "array",
+          "description": "Recent XP earned ledger entries with source and timestamp (max 200)."
         },
         "seenGuideIds": {
           "type": "array"
@@ -166,7 +178,9 @@
         "points",
         "coins",
         "dailyStreak",
+        "bestDailyStreak",
         "lastChallengeDate",
+        "streakActivityDates",
         "loginStreak",
         "bestLoginStreak",
         "lastLoginDate",
@@ -174,6 +188,7 @@
         "completedChallengeIds",
         "unlockedChallengeIds",
         "coinTransactions",
+        "xpTransactions",
         "seenGuideIds",
         "unlockedBadges",
         "stats",

@@ -4,9 +4,19 @@ import { GameAudioContext } from '../contexts/AudioContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins } from 'lucide-react';
 
+type HeaderView =
+  | 'lobby'
+  | 'challenges'
+  | 'profile'
+  | 'leaderboard'
+  | 'coins'
+  | 'matches'
+  | 'streak'
+  | 'xp';
+
 interface HeaderProps {
-  currentView: 'lobby' | 'challenges' | 'profile' | 'leaderboard' | 'coins';
-  setView: (view: 'lobby' | 'challenges' | 'profile' | 'leaderboard' | 'coins') => void;
+  currentView: HeaderView;
+  setView: (view: HeaderView) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {

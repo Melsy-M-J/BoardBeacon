@@ -21,6 +21,7 @@ import {
   ThemeId,
   AIDifficulty,
   CoinTransaction,
+  XpTransaction,
 } from '../types';
 import {
   ALL_BADGES,
@@ -68,6 +69,7 @@ function normalizeBrokenDailyStreak(profile: UserProfile): {
     return {
       updatedProfile: {
         ...profile,
+        bestDailyStreak: Math.max(profile.bestDailyStreak || 0, profile.dailyStreak || 0),
         dailyStreak: 0,
       },
       changed: true,
@@ -101,6 +103,28 @@ function appendCoinTransactions(
   return [...entries, ...(existing || [])].slice(0, 200);
 }
 
+function buildXpTransaction(params: {
+  amount: number;
+  reason: string;
+  category: XpTransaction['category'];
+  timestamp?: number;
+}): XpTransaction {
+  return {
+    id: `xp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    amount: Math.max(1, Math.round(params.amount)),
+    reason: params.reason.slice(0, 200),
+    category: params.category,
+    timestamp: params.timestamp ?? Date.now(),
+  };
+}
+
+function appendXpTransactions(
+  existing: XpTransaction[] | undefined,
+  entries: XpTransaction[]
+): XpTransaction[] {
+  return [...entries, ...(existing || [])].slice(0, 200);
+}
+
 function applyDailyLoginCheck(profile: UserProfile): {
   updatedProfile: UserProfile;
   changed: boolean;
@@ -115,9 +139,17 @@ function applyDailyLoginCheck(profile: UserProfile): {
   const nextStreak = isConsecutive ? (profile.loginStreak || 0) + 1 : 1;
   const bonusAwarded = getLoginBonusForStreak(nextStreak);
 
+  const loginXpEntry = buildXpTransaction({
+    amount: bonusAwarded,
+    reason: `Daily Login Streak Bonus (Day ${nextStreak})`,
+    category: 'daily_login',
+    timestamp: Date.now(),
+  });
+
   const updated: UserProfile = {
     ...profile,
     points: (profile.points || 0) + bonusAwarded,
+    xpTransactions: appendXpTransactions(profile.xpTransactions, [loginXpEntry]),
     loginStreak: nextStreak,
     bestLoginStreak: Math.max(profile.bestLoginStreak || 1, nextStreak),
     lastLoginDate: today,
@@ -853,14 +885,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ),
       ];
 
+      const newXpEntry = buildXpTransaction({
+        amount: pointsToAward,
+        reason: isTodayChallenge
+          ? `Completed Today's Daily Challenge: ${challenge.title}`
+          : `Completed Previous-Day Puzzle (${challenge.date}): ${challenge.title}`,
+        category: 'challenge',
+        timestamp: now,
+      });
+
+      const nextStreakDates = isTodayChallenge
+        ? Array.from(new Set([today, ...(prev.streakActivityDates || [])]))
+            .sort((a, b) => b.localeCompare(a))
+            .slice(0, 365)
+        : prev.streakActivityDates || [];
+
       const updatedUser: UserProfile = {
         ...prev,
         points: updatedPoints,
         coins: (prev.coins || 0) + coinsAwarded,
         dailyStreak: newStreak,
+        bestDailyStreak: Math.max(prev.bestDailyStreak || 0, prev.dailyStreak || 0, newStreak),
         lastChallengeDate: nextLastChallengeDate,
+        streakActivityDates: nextStreakDates,
         completedChallengeIds: [...prev.completedChallengeIds, challenge.id],
         coinTransactions: appendCoinTransactions(prev.coinTransactions, newTransactions),
+        xpTransactions: appendXpTransactions(prev.xpTransactions, [newXpEntry]),
         unlockedBadges: currentBadges,
       };
 

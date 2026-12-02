@@ -73,6 +73,14 @@ export interface CoinTransaction {
   timestamp: number;
 }
 
+export interface XpTransaction {
+  id: string;
+  amount: number;
+  reason: string;
+  category: 'challenge' | 'daily_login' | 'welcome_bonus' | 'match';
+  timestamp: number;
+}
+
 export interface MatchHistoryEntry {
   id: string;
   gameId: GameId;
@@ -100,7 +108,9 @@ export interface UserProfile {
   points: number;
   coins: number;
   dailyStreak: number;
+  bestDailyStreak?: number;
   lastChallengeDate?: string;
+  streakActivityDates?: string[];
   loginStreak?: number;
   bestLoginStreak?: number;
   lastLoginDate?: string;
@@ -113,6 +123,7 @@ export interface UserProfile {
   completedChallengeIds: string[];
   unlockedChallengeIds: string[];
   coinTransactions: CoinTransaction[];
+  xpTransactions?: XpTransaction[];
   unlockedBadges: Badge[];
   stats: Record<GameId, UserStats>;
   globalStats: UserStats;
