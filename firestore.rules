@@ -91,6 +91,39 @@ service cloud.firestore {
         && b.streakDay is number && b.streakDay >= 0;
     }
 
+    function isValidCoinTransaction(tx) {
+      return tx is map
+        && tx.keys().hasAll(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
+        && tx.keys().hasOnly(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
+        && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
+        && tx.type is string && tx.type in ['credit', 'debit']
+        && tx.amount is number && tx.amount > 0
+        && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
+        && tx.category is string && tx.category in ['challenge', 'badge', 'archive_unlock']
+        && tx.timestamp is number && tx.timestamp > 0;
+    }
+
+    function isValidXpTransaction(tx) {
+      return tx is map
+        && tx.keys().hasAll(['id', 'amount', 'reason', 'category', 'timestamp'])
+        && tx.keys().hasOnly(['id', 'amount', 'reason', 'category', 'timestamp'])
+        && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
+        && tx.amount is number && tx.amount > 0
+        && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
+        && tx.category is string && tx.category in ['challenge', 'daily_login', 'welcome_bonus', 'match']
+        && tx.timestamp is number && tx.timestamp > 0;
+    }
+
+    function isValidUnlockedBadge(b) {
+      return b is map
+        && b.id is string && b.id.size() >= 1 && b.id.size() <= 64;
+    }
+
+    function isValidRecentGame(g) {
+      return g is map
+        && g.id is string && g.id.size() >= 1 && g.id.size() <= 128;
+    }
+
     function isValidUserProgress(data, userId) {
       return data.keys().hasAll([
           'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
@@ -139,43 +172,22 @@ service cloud.firestore {
         && (data.unlockedChallengeIds.size() == 0 || (data.unlockedChallengeIds[0] is string && data.unlockedChallengeIds[0].size() <= 128))
         && data.coinTransactions is list
         && data.coinTransactions.size() <= 200
-        && (
-          data.coinTransactions.size() == 0 ||
-          (
-            data.coinTransactions[0] is map &&
-            data.coinTransactions[0].id is string && data.coinTransactions[0].id.size() >= 1 && data.coinTransactions[0].id.size() <= 128 &&
-            data.coinTransactions[0].type is string && data.coinTransactions[0].type in ['credit', 'debit'] &&
-            data.coinTransactions[0].amount is number && data.coinTransactions[0].amount > 0 &&
-            data.coinTransactions[0].reason is string && data.coinTransactions[0].reason.size() >= 1 && data.coinTransactions[0].reason.size() <= 200 &&
-            data.coinTransactions[0].category is string && data.coinTransactions[0].category in ['challenge', 'badge', 'archive_unlock'] &&
-            data.coinTransactions[0].timestamp is number && data.coinTransactions[0].timestamp > 0
-          )
-        )
+        && (data.coinTransactions.size() == 0 || isValidCoinTransaction(data.coinTransactions[0]))
         && data.xpTransactions is list
         && data.xpTransactions.size() <= 200
-        && (
-          data.xpTransactions.size() == 0 ||
-          (
-            data.xpTransactions[0] is map &&
-            data.xpTransactions[0].id is string && data.xpTransactions[0].id.size() >= 1 && data.xpTransactions[0].id.size() <= 128 &&
-            data.xpTransactions[0].amount is number && data.xpTransactions[0].amount > 0 &&
-            data.xpTransactions[0].reason is string && data.xpTransactions[0].reason.size() >= 1 && data.xpTransactions[0].reason.size() <= 200 &&
-            data.xpTransactions[0].category is string && data.xpTransactions[0].category in ['challenge', 'daily_login', 'welcome_bonus', 'match'] &&
-            data.xpTransactions[0].timestamp is number && data.xpTransactions[0].timestamp > 0
-          )
-        )
+        && (data.xpTransactions.size() == 0 || isValidXpTransaction(data.xpTransactions[0]))
         && data.seenGuideIds is list
         && data.seenGuideIds.size() <= 30
         && (data.seenGuideIds.size() == 0 || (data.seenGuideIds[0] is string && data.seenGuideIds[0].size() <= 64))
         && data.unlockedBadges is list
         && data.unlockedBadges.size() <= 100
-        && (data.unlockedBadges.size() == 0 || (data.unlockedBadges[0] is map && data.unlockedBadges[0].id is string && data.unlockedBadges[0].id.size() <= 64))
+        && (data.unlockedBadges.size() == 0 || isValidUnlockedBadge(data.unlockedBadges[0]))
         && data.stats is map
         && data.stats.keys().size() <= 15
         && isValidStatsMap(data.globalStats)
         && data.recentGames is list
         && data.recentGames.size() <= 20
-        && (data.recentGames.size() == 0 || (data.recentGames[0] is map && data.recentGames[0].id is string && data.recentGames[0].id.size() <= 128))
+        && (data.recentGames.size() == 0 || isValidRecentGame(data.recentGames[0]))
         && data.updatedAt is timestamp;
     }
 

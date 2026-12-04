@@ -152,7 +152,28 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   if (!Array.isArray(cTx) || cTx.length > 200) fails.push('coinTxArr');
   else if (cTx.length > 0) {
     const c = cTx[0];
-    if (!c || typeof c.id !== 'string' || c.id.length < 1 || c.id.length > 128 || (c.type !== 'credit' && c.type !== 'debit') || typeof c.amount !== 'number' || c.amount <= 0 || typeof c.reason !== 'string' || c.reason.length < 1 || c.reason.length > 200 || !['challenge', 'badge', 'archive_unlock'].includes(String(c.category)) || typeof c.timestamp !== 'number' || c.timestamp <= 0) {
+    const ck = c && typeof c === 'object' ? Object.keys(c) : [];
+    const expectedCKeys = ['id', 'type', 'amount', 'reason', 'category', 'timestamp'];
+    const hasExactCKeys = ck.length === 6 && expectedCKeys.every((k) => k in c) && ck.every((k) => expectedCKeys.includes(k));
+    if (
+      !c ||
+      typeof c !== 'object' ||
+      !hasExactCKeys ||
+      typeof c.id !== 'string' ||
+      c.id.length < 1 ||
+      c.id.length > 128 ||
+      (c.type !== 'credit' && c.type !== 'debit') ||
+      typeof c.amount !== 'number' ||
+      !Number.isFinite(c.amount) ||
+      c.amount <= 0 ||
+      typeof c.reason !== 'string' ||
+      c.reason.length < 1 ||
+      c.reason.length > 200 ||
+      !['challenge', 'badge', 'archive_unlock'].includes(String(c.category)) ||
+      typeof c.timestamp !== 'number' ||
+      !Number.isFinite(c.timestamp) ||
+      c.timestamp <= 0
+    ) {
       fails.push('coinTx[0]');
     }
   }
@@ -160,12 +181,38 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   if (!Array.isArray(xTx) || xTx.length > 200) fails.push('xpTxArr');
   else if (xTx.length > 0) {
     const x = xTx[0];
-    if (!x || typeof x.id !== 'string' || x.id.length < 1 || x.id.length > 128 || typeof x.amount !== 'number' || x.amount <= 0 || typeof x.reason !== 'string' || x.reason.length < 1 || x.reason.length > 200 || !['challenge', 'daily_login', 'welcome_bonus', 'match'].includes(String(x.category)) || typeof x.timestamp !== 'number' || x.timestamp <= 0) {
+    const xk = x && typeof x === 'object' ? Object.keys(x) : [];
+    const expectedXKeys = ['id', 'amount', 'reason', 'category', 'timestamp'];
+    const hasExactXKeys = xk.length === 5 && expectedXKeys.every((k) => k in x) && xk.every((k) => expectedXKeys.includes(k));
+    if (
+      !x ||
+      typeof x !== 'object' ||
+      !hasExactXKeys ||
+      typeof x.id !== 'string' ||
+      x.id.length < 1 ||
+      x.id.length > 128 ||
+      typeof x.amount !== 'number' ||
+      !Number.isFinite(x.amount) ||
+      x.amount <= 0 ||
+      typeof x.reason !== 'string' ||
+      x.reason.length < 1 ||
+      x.reason.length > 200 ||
+      !['challenge', 'daily_login', 'welcome_bonus', 'match'].includes(String(x.category)) ||
+      typeof x.timestamp !== 'number' ||
+      !Number.isFinite(x.timestamp) ||
+      x.timestamp <= 0
+    ) {
       fails.push('xpTx[0]');
     }
   }
   const badges = data.unlockedBadges as Array<Record<string, unknown>>;
-  if (!Array.isArray(badges) || badges.length > 100 || (badges.length > 0 && (!badges[0] || typeof badges[0].id !== 'string' || badges[0].id.length > 64))) fails.push('unlockedBadges');
+  if (
+    !Array.isArray(badges) ||
+    badges.length > 100 ||
+    (badges.length > 0 && (!badges[0] || typeof badges[0].id !== 'string' || badges[0].id.length < 1 || badges[0].id.length > 64))
+  ) {
+    fails.push('unlockedBadges');
+  }
   for (const [arrName, maxLen, itemMax] of [
     ['completedChallengeIds', 500, 128],
     ['unlockedChallengeIds', 500, 128],
@@ -177,7 +224,13 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
     }
   }
   const games = data.recentGames as Array<Record<string, unknown>>;
-  if (!Array.isArray(games) || games.length > 20 || (games.length > 0 && (!games[0] || typeof games[0].id !== 'string' || games[0].id.length > 128))) fails.push('recentGames');
+  if (
+    !Array.isArray(games) ||
+    games.length > 20 ||
+    (games.length > 0 && (!games[0] || typeof games[0].id !== 'string' || games[0].id.length < 1 || games[0].id.length > 128))
+  ) {
+    fails.push('recentGames');
+  }
   const stats = data.stats as Record<string, unknown>;
   if (!stats || typeof stats !== 'object' || Object.keys(stats).length > 15) fails.push('stats');
   const gs = data.globalStats as Record<string, unknown>;
@@ -964,10 +1017,49 @@ export async function recordMatchToDatabase(
           await setDoc(progressRef, fullPayload);
         } else {
           step = 'update_valid_existing_rejected';
-          throw error;
+          const probeResults: string[] = [];
+          try {
+            await updateDoc(progressRef, { updatedAt: serverTimestamp() });
+            probeResults.push('ts:ok');
+            if (existingData) {
+              const changedKeys = Object.keys(progressUpdate).filter(
+                (k) =>
+                  k !== 'updatedAt' &&
+                  k in existingData &&
+                  JSON.stringify(progressUpdate[k]) !== JSON.stringify(existingData[k])
+              );
+              for (const k of changedKeys) {
+                try {
+                  await updateDoc(progressRef, {
+                    [k]: progressUpdate[k],
+                    updatedAt: serverTimestamp(),
+                  });
+                  probeResults.push(`${k}:ok`);
+                  await updateDoc(progressRef, {
+                    [k]: existingData[k],
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (fieldErr) {
+                  const fCode = (fieldErr as { code?: string })?.code || 'err';
+                  probeResults.push(`${k}:FAIL(${fCode})`);
+                }
+              }
+            }
+          } catch (tsErr) {
+            const tsCode = (tsErr as { code?: string })?.code || 'err';
+            probeResults.push(`ts:FAIL(${tsCode})`);
+          }
+          const origMsg = error instanceof Error ? error.message : String(error);
+          const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload);
+          const shape = summarizeNonPiiProgressShape(uid, fullPayload);
+          const diagMsg = `${origMsg} [step=${step}; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; probe=${probeResults.join(',') || 'none'}; fails=${ruleFails.join('|') || 'none'}; ${shape}]`;
+          handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
         }
       } catch (migrationError) {
         const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
+        if (errMsg.includes('"operationType"')) {
+          throw migrationError;
+        }
         const origMsg = error instanceof Error ? error.message : String(error);
         const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload);
         const shape = summarizeNonPiiProgressShape(uid, fullPayload);
