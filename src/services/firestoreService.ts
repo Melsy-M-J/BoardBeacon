@@ -872,6 +872,105 @@ async function probeRejectedProgressUpdate(
         } catch (fieldErr) {
           const fCode = (fieldErr as { code?: string })?.code || 'err';
           probeResults.push(`${k}:FAIL(${fCode})`);
+          if (k === 'coinTransactions' && Array.isArray(progressUpdate[k])) {
+            const cArr = progressUpdate[k] as Array<Record<string, unknown>>;
+            const c0 = cArr[0];
+            if (c0) {
+              probeResults.push(
+                `c0Meta=${typeof c0.id}:${String(c0.id || '').length}/${typeof c0.type}:${String(c0.type)}/${typeof c0.amount}:${Number(c0.amount)}/${typeof c0.reason}:${String(c0.reason || '').length}/${typeof c0.category}:${String(c0.category)}/${typeof c0.timestamp}:${Number(c0.timestamp)}`
+              );
+            }
+            const subCases: Array<[string, unknown[]]> = [
+              ['cEmpty', []],
+              [
+                'cMinChal',
+                [
+                  {
+                    id: 'coin_probe_1',
+                    type: 'credit',
+                    amount: 10,
+                    reason: 'Challenge Reward',
+                    category: 'challenge',
+                    timestamp: 1700000000000,
+                  },
+                ],
+              ],
+              [
+                'cMinBadge',
+                [
+                  {
+                    id: 'coin_probe_2',
+                    type: 'credit',
+                    amount: 20,
+                    reason: 'Badge Reward',
+                    category: 'badge',
+                    timestamp: 1700000000000,
+                  },
+                ],
+              ],
+              ...(c0 ? ([['c0Only', [c0]]] as Array<[string, unknown[]]>) : []),
+            ];
+            for (const [label, testVal] of [
+              ...subCases,
+              ['cStr', ['probe_string']],
+            ] as Array<[string, unknown[]]>) {
+              try {
+                await updateDoc(progressRef, {
+                  coinTransactions: testVal,
+                  updatedAt: serverTimestamp(),
+                });
+                probeResults.push(`${label}:ok`);
+                if (k in existingData) {
+                  await updateDoc(progressRef, {
+                    coinTransactions: existingData[k],
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              } catch (subErr) {
+                const sCode = (subErr as { code?: string })?.code || 'err';
+                probeResults.push(`${label}:FAIL(${sCode})`);
+              }
+            }
+            try {
+              await updateDoc(progressRef, {
+                seenGuideIds: Array.from({ length: 31 }, (_, idx) => `g${idx}`),
+                updatedAt: serverTimestamp(),
+              });
+              probeResults.push('seen31:ok');
+              await updateDoc(progressRef, {
+                seenGuideIds: existingData.seenGuideIds ?? [],
+                updatedAt: serverTimestamp(),
+              });
+            } catch (seenErr) {
+              const seenCode = (seenErr as { code?: string })?.code || 'err';
+              probeResults.push(`seen31:FAIL(${seenCode})`);
+            }
+            try {
+              await updateDoc(progressRef, {
+                coinTransactions: [
+                  {
+                    id: 'coin_probe_1',
+                    type: 'credit',
+                    amount: 10,
+                    reason: 'Challenge Reward',
+                    category: 'challenge',
+                    timestamp: 1700000000000,
+                  },
+                ],
+                xpTransactions: [],
+                updatedAt: serverTimestamp(),
+              });
+              probeResults.push('cWithEmptyXp:ok');
+              await updateDoc(progressRef, {
+                coinTransactions: existingData.coinTransactions ?? [],
+                xpTransactions: existingData.xpTransactions ?? [],
+                updatedAt: serverTimestamp(),
+              });
+            } catch (cxErr) {
+              const cxCode = (cxErr as { code?: string })?.code || 'err';
+              probeResults.push(`cWithEmptyXp:FAIL(${cxCode})`);
+            }
+          }
         }
       }
     }

@@ -72,7 +72,6 @@ service cloud.firestore {
 
     function isValidStatsMap(m) {
       return m is map
-        && m.keys().hasAll(['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'])
         && m.keys().hasOnly(['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'])
         && m.gamesPlayed is number && m.gamesPlayed >= 0
         && m.gamesWon is number && m.gamesWon >= 0
@@ -84,7 +83,6 @@ service cloud.firestore {
 
     function isValidLoginBonus(b) {
       return b is map
-        && b.keys().hasAll(['date', 'pointsAwarded', 'streakDay'])
         && b.keys().hasOnly(['date', 'pointsAwarded', 'streakDay'])
         && b.date is string && b.date.size() <= 20
         && b.pointsAwarded is number && b.pointsAwarded >= 0
@@ -93,10 +91,9 @@ service cloud.firestore {
 
     function isValidCoinTransaction(tx) {
       return tx is map
-        && tx.keys().hasAll(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
         && tx.keys().hasOnly(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
-        && tx['type'] is string && tx['type'] in ['credit', 'debit']
+        && tx.type is string && tx.type in ['credit', 'debit']
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
         && tx.category is string && tx.category in ['challenge', 'badge', 'archive_unlock']
@@ -105,7 +102,6 @@ service cloud.firestore {
 
     function isValidXpTransaction(tx) {
       return tx is map
-        && tx.keys().hasAll(['id', 'amount', 'reason', 'category', 'timestamp'])
         && tx.keys().hasOnly(['id', 'amount', 'reason', 'category', 'timestamp'])
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
         && tx.amount is number && tx.amount > 0
@@ -189,6 +185,27 @@ service cloud.firestore {
         && data.recentGames.size() <= 20
         && (data.recentGames.size() == 0 || isValidRecentGame(data.recentGames[0]))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidProgressUpdateAction(changedKeys) {
+      return
+        // Action 2: Record match, daily challenge, coins, coinTransactions, xpTransactions, streak dates, archive unlock, login streak, or achievement progress
+        changedKeys.hasOnly([
+          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
+          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
+          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
+        ]) ||
+        // Action 1: Customize profile & preferences
+        changedKeys.hasOnly(['username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds', 'updatedAt']) ||
+        // Action 3: Full account progress reset
+        changedKeys.hasOnly([
+          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
+          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
+          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames',
+          'theme', 'soundEnabled', 'aiDifficulty', 'updatedAt'
+        ]);
     }
 
     function isValidMatchRecord(data, userId, matchId) {
@@ -300,25 +317,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId)
-          && (
-            // Action 1: Customize profile & preferences
-            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds', 'updatedAt']) ||
-            // Action 2: Record match, daily challenge, coins, coinTransactions, xpTransactions, streak dates, archive unlock, login streak, or achievement progress
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-              'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-              'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-              'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
-            ]) ||
-            // Action 3: Full account progress reset
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-              'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-              'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-              'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames',
-              'theme', 'soundEnabled', 'aiDifficulty', 'updatedAt'
-            ])
-          );
+          && isValidProgressUpdateAction(incoming().diff(existing()).affectedKeys());
         allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
       }
 
