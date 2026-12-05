@@ -96,7 +96,7 @@ service cloud.firestore {
         && tx.keys().hasAll(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
         && tx.keys().hasOnly(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
-        && tx.type is string && tx.type in ['credit', 'debit']
+        && tx['type'] is string && tx['type'] in ['credit', 'debit']
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
         && tx.category is string && tx.category in ['challenge', 'badge', 'archive_unlock']

@@ -819,6 +819,72 @@ export async function updateUserPreferences(
   }
 }
 
+async function probeRejectedProgressUpdate(
+  uid: string,
+  progressRef: ReturnType<typeof doc>,
+  progressUpdate: Record<string, unknown>,
+  fullPayload: Record<string, unknown>,
+  existingData: Record<string, unknown> | null,
+  existed: boolean,
+  originalError: unknown
+): Promise<never> {
+  const existingKeys = existingData ? Object.keys(existingData).sort().join(',') : 'none';
+  const existingFails = existingData
+    ? diagnoseProgressPayloadForRules(uid, existingData).join('|') || 'none'
+    : 'missing';
+  const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload).join('|') || 'none';
+  const shape = summarizeNonPiiProgressShape(uid, fullPayload);
+  const probeResults: string[] = [];
+
+  try {
+    const anchorSnap = await getDoc(doc(db, 'users', uid));
+    const anchorData = anchorSnap.exists() ? (anchorSnap.data() as Record<string, unknown>) : null;
+    probeResults.push(
+      `anchor=${anchorSnap.exists()}:${anchorData?.uid === uid}:${anchorData?.role === 'player'}`
+    );
+  } catch (anchorErr) {
+    const aCode = (anchorErr as { code?: string })?.code || 'err';
+    probeResults.push(`anchor=FAIL(${aCode})`);
+  }
+
+  try {
+    await updateDoc(progressRef, { updatedAt: serverTimestamp() });
+    probeResults.push('ts:ok');
+    if (existingData) {
+      const changedKeys = Object.keys(progressUpdate).filter(
+        (k) =>
+          k !== 'updatedAt' &&
+          (!(k in existingData) || JSON.stringify(progressUpdate[k]) !== JSON.stringify(existingData[k]))
+      );
+      for (const k of changedKeys) {
+        try {
+          await updateDoc(progressRef, {
+            [k]: progressUpdate[k],
+            updatedAt: serverTimestamp(),
+          });
+          probeResults.push(`${k}:ok`);
+          if (k in existingData) {
+            await updateDoc(progressRef, {
+              [k]: existingData[k],
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (fieldErr) {
+          const fCode = (fieldErr as { code?: string })?.code || 'err';
+          probeResults.push(`${k}:FAIL(${fCode})`);
+        }
+      }
+    }
+  } catch (tsErr) {
+    const tsCode = (tsErr as { code?: string })?.code || 'err';
+    probeResults.push(`ts:FAIL(${tsCode})`);
+  }
+
+  const origMsg = originalError instanceof Error ? originalError.message : String(originalError);
+  const diagMsg = `${origMsg} [step=update_valid_existing_rejected; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; probe=${probeResults.join(',') || 'none'}; fails=${ruleFails}; ${shape}]`;
+  handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
+}
+
 export async function saveUserProgress(uid: string, profile: UserProfile): Promise<void> {
   const progressRef = doc(db, 'users', uid, 'progress', 'state');
   const leaderboardRef = doc(db, 'leaderboard', uid);
@@ -870,9 +936,21 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
         if (!existed || existingInvalid) {
           await setDoc(progressRef, fullPayload);
         } else {
-          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+          await probeRejectedProgressUpdate(
+            uid,
+            progressRef,
+            progressUpdate,
+            fullPayload,
+            existingData,
+            existed,
+            error
+          );
         }
       } catch (migrationError) {
+        const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
+        if (errMsg.includes('"operationType"')) {
+          throw migrationError;
+        }
         handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
       }
     } else {
@@ -1017,43 +1095,15 @@ export async function recordMatchToDatabase(
           await setDoc(progressRef, fullPayload);
         } else {
           step = 'update_valid_existing_rejected';
-          const probeResults: string[] = [];
-          try {
-            await updateDoc(progressRef, { updatedAt: serverTimestamp() });
-            probeResults.push('ts:ok');
-            if (existingData) {
-              const changedKeys = Object.keys(progressUpdate).filter(
-                (k) =>
-                  k !== 'updatedAt' &&
-                  k in existingData &&
-                  JSON.stringify(progressUpdate[k]) !== JSON.stringify(existingData[k])
-              );
-              for (const k of changedKeys) {
-                try {
-                  await updateDoc(progressRef, {
-                    [k]: progressUpdate[k],
-                    updatedAt: serverTimestamp(),
-                  });
-                  probeResults.push(`${k}:ok`);
-                  await updateDoc(progressRef, {
-                    [k]: existingData[k],
-                    updatedAt: serverTimestamp(),
-                  });
-                } catch (fieldErr) {
-                  const fCode = (fieldErr as { code?: string })?.code || 'err';
-                  probeResults.push(`${k}:FAIL(${fCode})`);
-                }
-              }
-            }
-          } catch (tsErr) {
-            const tsCode = (tsErr as { code?: string })?.code || 'err';
-            probeResults.push(`ts:FAIL(${tsCode})`);
-          }
-          const origMsg = error instanceof Error ? error.message : String(error);
-          const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload);
-          const shape = summarizeNonPiiProgressShape(uid, fullPayload);
-          const diagMsg = `${origMsg} [step=${step}; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; probe=${probeResults.join(',') || 'none'}; fails=${ruleFails.join('|') || 'none'}; ${shape}]`;
-          handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
+          await probeRejectedProgressUpdate(
+            uid,
+            progressRef,
+            progressUpdate,
+            fullPayload,
+            existingData,
+            existed,
+            error
+          );
         }
       } catch (migrationError) {
         const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
