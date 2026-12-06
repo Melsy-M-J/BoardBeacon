@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { fetchLeaderboard } from '../services/firestoreService';
+import { getRankProgress } from '../services/xpService';
 import { ArrowLeft, Trophy, Medal, Award, Flame } from 'lucide-react';
 import { PaginationControls } from './PaginationControls';
 
@@ -151,14 +152,25 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
                   )}
                 </div>
 
-                <div className="col-span-5 flex items-center gap-2.5 truncate">
-                  <span className="text-lg">{p.avatar}</span>
-                  <span className="truncate">{p.name}</span>
-                  {p.isCurrent && (
-                    <span className="text-[10px] bg-[var(--theme-accent-primary)]/20 text-[var(--theme-accent-primary)] px-1.5 py-0.2 rounded font-mono font-bold">
-                      YOU
+                <div className="col-span-5 flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg shrink-0">{p.avatar}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate">{p.name}</span>
+                      {p.isCurrent && (
+                        <span className="text-[10px] bg-[var(--theme-accent-primary)]/20 text-[var(--theme-accent-primary)] px-1.5 py-0.2 rounded font-mono font-bold shrink-0">
+                          YOU
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-[10px] font-semibold block truncate ${
+                        getRankProgress(p.points).currentTier.accentText
+                      }`}
+                    >
+                      {getRankProgress(p.points).currentTier.title}
                     </span>
-                  )}
+                  </div>
                 </div>
 
                 <div className="col-span-2 text-center font-mono font-bold text-[var(--theme-text-primary)]">

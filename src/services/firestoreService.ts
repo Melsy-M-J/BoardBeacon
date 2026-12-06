@@ -256,6 +256,7 @@ const ALL_GAME_IDS: GameId[] = [
   'ludo',
   'snake-and-ladder',
   'mahjong',
+  'catan',
 ];
 
 export const DEFAULT_STATS: UserStats = {

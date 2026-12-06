@@ -10,6 +10,7 @@ import CheckersGame from './games/checkers/CheckersGame';
 import LudoGame from './games/ludo/LudoGame';
 import SnakesAndLaddersGame from './games/snakes-and-ladders/SnakesAndLaddersGame';
 import MahjongGame from './games/mahjong/MahjongGame';
+import CatanGame from './games/catan/CatanGame';
 import Header from './components/Header';
 import ProfilePage from './components/ProfilePage';
 import Leaderboard from './components/Leaderboard';
@@ -36,6 +37,7 @@ import {
   SnakeAndLadderIcon,
   SudokuIcon,
   MahjongIcon,
+  CatanIcon,
 } from './components/icons';
 
 type View =
@@ -194,6 +196,15 @@ const AppContent: React.FC = () => {
         category: 'Puzzle',
         component: MahjongGame,
         icon: MahjongIcon,
+      },
+      {
+        id: 'catan',
+        name: 'Catan',
+        description:
+          'Harvest island hex resources, build roads, settlements & cities, trade at coastal ports, and race to 10 Victory Points.',
+        category: 'Strategy',
+        component: CatanGame,
+        icon: CatanIcon,
       },
     ],
     []

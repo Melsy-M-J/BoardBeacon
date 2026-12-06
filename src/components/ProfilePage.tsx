@@ -8,6 +8,7 @@ import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palett
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
+import { getRankProgress } from '../services/xpService';
 import { PaginationControls } from './PaginationControls';
 
 function formatRecordDateTime(timestamp: number): string {
@@ -178,6 +179,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   }, [hasPickedBestMode, lobbyLeastMoves.length, challengeLeastMoves.length]);
 
   const activeLeastMoves = bestMovesMode === 'games' ? lobbyLeastMoves : challengeLeastMoves;
+  const rankProgress = getRankProgress(user.points || 0);
 
   return (
     <div className="w-full flex flex-col gap-6 animate-fade-in pb-12">
@@ -268,6 +270,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
               <ShieldCheck className="w-3 h-3" />
               <span>Verified {accountDetails?.role || 'Player'}</span>
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold border px-2.5 py-1 rounded-lg ${rankProgress.currentTier.badgeBg} ${rankProgress.currentTier.accentText}`}
+            >
+              <Award className="w-3 h-3" />
+              <span>{rankProgress.currentTier.title}</span>
+              <span className="opacity-75 font-mono tabular-nums">
+                ({rankProgress.tierNumber}/{rankProgress.totalTiers})
+              </span>
             </span>
             <button
               type="button"

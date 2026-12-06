@@ -11,7 +11,7 @@ interface GameCardProps {
 export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, difficulty = 'Medium' }) => {
   const IconComponent = game.icon;
 
-  const isAiOpponentGame = ['chess', 'checkers', 'connect-four', 'tic-tac-toe', 'ludo', 'snake-and-ladder'].includes(game.id);
+  const isAiOpponentGame = ['chess', 'checkers', 'connect-four', 'tic-tac-toe', 'ludo', 'snake-and-ladder', 'catan'].includes(game.id);
 
   return (
     <div

@@ -481,14 +481,33 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     },
   },
   {
+    id: 'catan_settler',
+    name: 'Island Sovereign',
+    description: 'Reach 10 Victory Points to win a full Catan island expedition.',
+    icon: '🏝️',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win 1 Catan match',
+    targetValue: 1,
+    unit: 'win',
+    evaluate: (user) => {
+      const wins = user.stats?.catan?.gamesWon || 0;
+      return {
+        current: Math.min(1, wins),
+        max: 1,
+        isUnlocked: wins >= 1,
+      };
+    },
+  },
+  {
     id: 'grand_conqueror',
     name: 'Grand Conqueror',
-    description: 'Achieve mastery across the entire library by winning in all 9 games.',
+    description: 'Achieve mastery across the entire library by winning in all 10 games.',
     icon: '🌍',
     rarity: 'Legendary',
     category: 'Mastery',
-    conditionText: 'Win in all 9 games',
-    targetValue: 9,
+    conditionText: 'Win in all 10 games',
+    targetValue: 10,
     unit: 'games',
     evaluate: (user) => {
       const statsList = user.stats ? Object.values(user.stats) : [];
@@ -496,9 +515,9 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
         (s) => s && s.gamesWon > 0
       ).length;
       return {
-        current: Math.min(9, gamesWonCount),
-        max: 9,
-        isUnlocked: gamesWonCount >= 9,
+        current: Math.min(10, gamesWonCount),
+        max: 10,
+        isUnlocked: gamesWonCount >= 10,
       };
     },
   },

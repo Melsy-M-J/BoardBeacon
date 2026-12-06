@@ -247,30 +247,37 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
               Total Points
             </span>
             <span className="text-2xl font-bold text-amber-400 font-mono tabular-nums">
-              {rankInfo.points} XP
+              {rankInfo.points.toLocaleString()} XP
             </span>
           </div>
         </div>
 
         <div className="pt-4 sm:pt-0 sm:pl-5 flex flex-col justify-center">
-          <span className="text-xs font-medium text-[var(--theme-text-secondary)] block">
-            Current Rank Title
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--theme-text-secondary)]">
+              Current Rank Title
+            </span>
+            <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] tabular-nums">
+              Tier {rankInfo.tierNumber} of {rankInfo.totalTiers}
+            </span>
+          </div>
           <span className={`text-lg font-extrabold mt-0.5 ${rankInfo.currentTier.accentText}`}>
             {rankInfo.currentTier.title}
           </span>
-          <span className="text-[11px] text-[var(--theme-text-secondary)] mt-0.5 font-mono">
+          <span className="text-[11px] text-[var(--theme-text-secondary)] mt-0.5 font-mono tabular-nums">
             {rankInfo.nextTier
-              ? `${rankInfo.xpToNext} XP to ${rankInfo.nextTier.title}`
+              ? `${rankInfo.xpToNext.toLocaleString()} XP to ${rankInfo.nextTier.title}`
               : 'Maximum Rank Achieved'}
           </span>
         </div>
 
         <div className="pt-4 sm:pt-0 sm:pl-5 flex flex-col justify-center gap-1.5">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between text-xs gap-2">
             <span className="font-medium text-[var(--theme-text-secondary)]">Rank Progress</span>
-            <span className="font-mono font-bold text-[var(--theme-text-primary)]">
-              {rankInfo.points} / {rankInfo.nextTierPoints} XP ({rankInfo.progressPercent}%)
+            <span className="font-mono font-bold text-[var(--theme-text-primary)] tabular-nums">
+              {rankInfo.nextTier
+                ? `${rankInfo.points.toLocaleString()} / ${rankInfo.nextTierPoints.toLocaleString()} XP (${rankInfo.progressPercent}%)`
+                : `${rankInfo.points.toLocaleString()} XP · Max (100%)`}
             </span>
           </div>
           <div
@@ -603,11 +610,16 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
           }}
           className="border rounded-2xl p-5 sm:p-6 flex flex-col gap-4"
         >
-          <div className="flex items-center gap-2.5">
-            <Award className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
-              How Rank Titles Are Given
-            </h2>
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <Award className="w-4 h-4 text-amber-400" />
+              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
+                How Rank Titles Are Given
+              </h2>
+            </div>
+            <span className="text-xs font-mono font-semibold text-[var(--theme-text-secondary)] tabular-nums">
+              {RANK_TIERS.length} Tiers
+            </span>
           </div>
 
           <p className="text-xs text-[var(--theme-text-secondary)] leading-relaxed">
@@ -616,11 +628,13 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
           </p>
 
           <div className="flex flex-col gap-2.5">
-            {RANK_TIERS.map((tier) => {
+            {RANK_TIERS.map((tier, idx) => {
               const isCurrent = rankInfo.currentTier.id === tier.id;
               const isReached = rankInfo.points >= tier.minXp;
               const rangeLabel =
-                tier.maxXp !== null ? `${tier.minXp} – ${tier.maxXp} XP` : `${tier.minXp}+ XP`;
+                tier.maxXp !== null
+                  ? `${tier.minXp.toLocaleString()} – ${tier.maxXp.toLocaleString()} XP`
+                  : `${tier.minXp.toLocaleString()}+ XP`;
 
               return (
                 <div
@@ -637,6 +651,9 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
                       <span className={`text-sm font-extrabold ${tier.accentText}`}>
                         {tier.title}
                       </span>
@@ -652,17 +669,17 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
                   </div>
 
                   <div className="text-right shrink-0">
-                    <span className="text-xs font-mono font-bold text-[var(--theme-text-primary)] block">
+                    <span className="text-xs font-mono font-bold text-[var(--theme-text-primary)] block tabular-nums">
                       {rangeLabel}
                     </span>
-                    <span className="text-[11px] font-mono mt-0.5 inline-flex items-center gap-1">
+                    <span className="text-[11px] font-mono mt-0.5 inline-flex items-center gap-1 tabular-nums">
                       {isReached ? (
                         <span className="text-emerald-400 inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Unlocked
                         </span>
                       ) : (
                         <span className="text-[var(--theme-text-secondary)]">
-                          {tier.minXp - rankInfo.points} XP left
+                          {(tier.minXp - rankInfo.points).toLocaleString()} XP left
                         </span>
                       )}
                     </span>

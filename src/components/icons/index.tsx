@@ -101,6 +101,16 @@ export const MahjongIcon: React.FC<{ className?: string }> = ({ className = 'w-6
   </svg>
 );
 
+export const CatanIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polygon points="12,2.5 20,7 20,17 12,21.5 4,17 4,7" fill="currentColor" fillOpacity="0.14" />
+    <path d="M9.5 14.5v-3.5l2.5-2 2.5 2v3.5z" fill="currentColor" fillOpacity="0.8" />
+    <line x1="4" y1="17" x2="9.5" y2="14.5" strokeWidth="1.6" />
+    <line x1="14.5" y1="14.5" x2="20" y2="17" strokeWidth="1.6" />
+    <circle cx="12" cy="5.8" r="1.1" fill="currentColor" />
+  </svg>
+);
+
 export const TrophyIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />

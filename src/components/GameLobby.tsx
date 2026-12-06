@@ -135,7 +135,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
     const matchesCat =
       selectedCategory === 'All' ||
       game.category === selectedCategory ||
-      (selectedCategory === 'Strategy' && ['chess', 'checkers', 'connect-four'].includes(game.id)) ||
+      (selectedCategory === 'Strategy' && ['chess', 'checkers', 'connect-four', 'catan'].includes(game.id)) ||
       (selectedCategory === 'Classic' && ['tic-tac-toe', 'snake-and-ladder', 'ludo'].includes(game.id)) ||
       (selectedCategory === 'Puzzle' && ['sudoku', 'memory-game', 'mahjong'].includes(game.id));
     return matchesSearch && matchesCat;

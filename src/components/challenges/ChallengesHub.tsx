@@ -66,6 +66,9 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
   const {
     points,
     currentTier,
+    nextTier,
+    tierNumber,
+    totalTiers,
     nextTierPoints,
     progressPercent,
   } = getRankProgress(user.points || 0);
@@ -189,11 +192,11 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
           </div>
 
           <div className="flex items-center justify-between w-full mt-1 gap-2">
-            <span className="text-base font-extrabold text-[var(--theme-text-primary)] truncate">
+            <span className={`text-base font-extrabold truncate ${currentTier.accentText}`}>
               {rankTitle}
             </span>
-            <span className="text-xs font-bold text-amber-400 font-mono shrink-0">
-              {points} XP
+            <span className="text-xs font-bold text-amber-400 font-mono shrink-0 tabular-nums">
+              {points.toLocaleString()} XP
             </span>
           </div>
 
@@ -205,8 +208,12 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
               />
             </div>
             <div className="flex items-center justify-between text-[10px] text-[var(--theme-text-secondary)] mt-1">
-              <span>XP rules & title tiers</span>
-              <span className="font-mono">Next: {nextTierPoints}</span>
+              <span className="font-mono tabular-nums">
+                Tier {tierNumber}/{totalTiers} · XP & ranks
+              </span>
+              <span className="font-mono tabular-nums">
+                {nextTier ? `Next: ${nextTierPoints.toLocaleString()} XP` : 'Max Rank'}
+              </span>
             </div>
           </div>
         </button>

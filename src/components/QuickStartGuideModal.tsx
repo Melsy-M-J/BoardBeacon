@@ -282,6 +282,28 @@ const GameVisualBreakdown: React.FC<{ gameId: GameId }> = ({ gameId }) => {
         </div>
       );
 
+    case 'catan':
+      return (
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-[10px] font-mono text-emerald-300">
+              🌲🧱🐑🌾⛰️
+            </div>
+            <span className="text-slate-500 text-xs">→</span>
+            <div className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-mono text-cyan-300">
+              🏠 1 VP · 🏰 2 VP
+            </div>
+            <span className="text-slate-500 text-xs">→</span>
+            <div className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[10px] font-mono font-bold text-amber-300">
+              10 VP
+            </div>
+          </div>
+          <span className="text-[10px] font-mono text-amber-300 font-bold">
+            Harvest Hexes → Build Roads, Towns & Cities → 10 VP Wins
+          </span>
+        </div>
+      );
+
     default:
       return null;
   }

@@ -137,4 +137,18 @@ export const GAME_GUIDES: Record<GameId, GameGuide> = {
     proTip: 'Prioritize clearing tiles from tall stacks and long horizontal rows first so you don’t trap matching pairs at the bottom.',
     visualCaption: 'Match identical Free tiles (open top + at least one side open); center-blocked tiles unlock once neighbors clear.',
   },
+  catan: {
+    gameId: 'catan',
+    title: 'Catan',
+    subtitle: 'Hex Island Resource & Settlement Strategy',
+    winGoal: 'Be the first settler to reach 10 Victory Points through settlements, cities, longest road, largest army, and VP cards.',
+    rules: [
+      'Setup Phase: Place 2 starting Settlements and 2 connected Roads in snake-draft order. Your 2nd Settlement collects starting resources from bordering hexes.',
+      'Each Turn: Roll 2d6 to harvest Wood, Brick, Sheep, Wheat, and Ore from matching numbered tiles bordering your Settlements (+1) and Cities (+2).',
+      'Rolling a 7 activates the Robber: any player holding 8+ cards discards half, then you relocate the Robber to block a tile and steal 1 random card.',
+      'Build Roads (Wood+Brick), Settlements (Wood+Brick+Sheep+Wheat), Cities (2 Wheat+3 Ore), or Development Cards (Sheep+Wheat+Ore), and trade via 4:1 bank or coastal Ports.',
+    ],
+    proTip: 'Prioritize 6 and 8 tiles during setup and balance Brick + Wood for early expansion with Wheat + Ore for late-game City upgrades.',
+    visualCaption: 'Settle high-probability hex intersections (6 & 8), connect coastal Ports, and race to 10 Victory Points.',
+  },
 };
