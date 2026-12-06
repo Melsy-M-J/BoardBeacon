@@ -1,12 +1,39 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
-import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins } from 'lucide-react';
+import { MatchHistoryEntry } from '../types';
+import { fetchUserMatches } from '../services/firestoreService';
+import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins, Target } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
 import { PaginationControls } from './PaginationControls';
+
+function formatRecordDateTime(timestamp: number): string {
+  try {
+    const d = new Date(timestamp);
+    const datePart = d.toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    const timePart = d.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    return `${datePart} · ${timePart}`;
+  } catch {
+    return new Date(timestamp).toLocaleString();
+  }
+}
+
+function formatRecordDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
 
 interface ProfilePageProps {
   onBack: () => void;
@@ -23,13 +50,36 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onOpenCoins,
   onOpenMatches,
 }) => {
-  const { user, accountDetails, updateUsername, updateAvatar, updateTheme, signOutUser } = useContext(AuthContext);
-  const { theme, setTheme, availableThemes } = useContext(ThemeContext);
+  const { user, firebaseUser, accountDetails, updateUsername, updateAvatar, updateTheme, signOutUser } = useContext(AuthContext);
+  const { theme, currentTheme, setTheme, availableThemes } = useContext(ThemeContext);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
   const [achievementFilter, setAchievementFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [matchPage, setMatchPage] = useState(1);
   const [matchPageSize, setMatchPageSize] = useState(5);
+  const [cloudMatches, setCloudMatches] = useState<MatchHistoryEntry[] | null>(null);
+  const [isLoadingBestMoves, setIsLoadingBestMoves] = useState(false);
+  const [bestMovesMode, setBestMovesMode] = useState<'games' | 'challenges'>('games');
+  const [hasPickedBestMode, setHasPickedBestMode] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser?.uid || !firebaseUser.emailVerified) return;
+    setIsLoadingBestMoves(true);
+    fetchUserMatches(firebaseUser.uid)
+      .then((records) => {
+        if (active) setCloudMatches(records);
+      })
+      .catch(() => {
+        // Fallback smoothly to user.recentGames
+      })
+      .finally(() => {
+        if (active) setIsLoadingBestMoves(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
 
   const achievementSummary = evaluateAllAchievements(user);
   const filteredAchievements = achievementSummary.evaluations.filter((ev) => {
@@ -71,6 +121,59 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     (safeMatchPage - 1) * matchPageSize,
     safeMatchPage * matchPageSize
   );
+
+  const { lobbyLeastMoves, challengeLeastMoves } = useMemo(() => {
+    const mergedMap = new Map<string, MatchHistoryEntry>();
+    for (const m of user.recentGames || []) {
+      mergedMap.set(m.id, m);
+    }
+    if (cloudMatches) {
+      for (const m of cloudMatches) {
+        mergedMap.set(m.id, m);
+      }
+    }
+
+    const pickBetter = (current: MatchHistoryEntry | undefined, candidate: MatchHistoryEntry): MatchHistoryEntry => {
+      if (!current) return candidate;
+      if (candidate.turns !== current.turns) {
+        return candidate.turns < current.turns ? candidate : current;
+      }
+      if (candidate.durationSeconds !== current.durationSeconds) {
+        return candidate.durationSeconds < current.durationSeconds ? candidate : current;
+      }
+      return candidate.date > current.date ? candidate : current;
+    };
+
+    const lobbyBest = new Map<string, MatchHistoryEntry>();
+    const challengeBest = new Map<string, MatchHistoryEntry>();
+
+    for (const match of mergedMap.values()) {
+      if (match.result !== 'win' || !match.turns || match.turns <= 0) continue;
+      const isDaily = match.gameName.startsWith('Daily:');
+      if (isDaily) {
+        const key = `${match.gameId}::${match.gameName}`;
+        challengeBest.set(key, pickBetter(challengeBest.get(key), match));
+      } else {
+        lobbyBest.set(match.gameId, pickBetter(lobbyBest.get(match.gameId), match));
+      }
+    }
+
+    const sortRecords = (arr: MatchHistoryEntry[]) =>
+      arr.sort((a, b) => a.turns - b.turns || a.durationSeconds - b.durationSeconds || b.date - a.date);
+
+    return {
+      lobbyLeastMoves: sortRecords(Array.from(lobbyBest.values())),
+      challengeLeastMoves: sortRecords(Array.from(challengeBest.values())),
+    };
+  }, [user.recentGames, cloudMatches]);
+
+  useEffect(() => {
+    if (!hasPickedBestMode && lobbyLeastMoves.length === 0 && challengeLeastMoves.length > 0) {
+      setBestMovesMode('challenges');
+    }
+  }, [hasPickedBestMode, lobbyLeastMoves.length, challengeLeastMoves.length]);
+
+  const activeLeastMoves = bestMovesMode === 'games' ? lobbyLeastMoves : challengeLeastMoves;
 
   return (
     <div className="w-full flex flex-col gap-6 animate-fade-in pb-12">
@@ -562,6 +665,117 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Least Moves Taken to Complete (Personal Bests) */}
+      <div
+        style={{
+          backgroundColor: 'var(--theme-surface-card, #0f172a)',
+          borderColor: 'var(--theme-border-hairline, #1e293b)',
+        }}
+        className="border rounded-3xl p-6 shadow-xl flex flex-col gap-4 transition-colors"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+              <Target className="w-4 h-4 text-[var(--theme-accent-hover)]" />
+              <span>Least Moves to Complete</span>
+            </h3>
+            <p className="text-xs opacity-70 mt-0.5">
+              Fewest moves taken to win each completed game, recorded with date and time.
+            </p>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: 'var(--theme-bg-canvas, #071122)',
+              borderColor: 'var(--theme-border-hairline, #1e293b)',
+            }}
+            className="flex items-center gap-1 p-1 rounded-xl border self-start sm:self-auto"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setHasPickedBestMode(true);
+                setBestMovesMode('games');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                bestMovesMode === 'games'
+                  ? currentTheme.category === 'light'
+                    ? 'bg-[var(--theme-accent-primary)] text-white'
+                    : 'bg-[var(--theme-accent-primary)] text-slate-950'
+                  : 'opacity-70 hover:opacity-100'
+              }`}
+            >
+              Lobby Games ({lobbyLeastMoves.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHasPickedBestMode(true);
+                setBestMovesMode('challenges');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                bestMovesMode === 'challenges'
+                  ? currentTheme.category === 'light'
+                    ? 'bg-[var(--theme-accent-primary)] text-white'
+                    : 'bg-[var(--theme-accent-primary)] text-slate-950'
+                  : 'opacity-70 hover:opacity-100'
+              }`}
+            >
+              Daily Challenges ({challengeLeastMoves.length})
+            </button>
+          </div>
+        </div>
+
+        {activeLeastMoves.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {activeLeastMoves.map((record) => (
+              <div
+                key={record.id}
+                style={{
+                  backgroundColor: 'var(--theme-bg-canvas, #071122)',
+                  borderColor: 'var(--theme-border-hairline, #1e293b)',
+                }}
+                className="p-4 rounded-2xl border flex items-center justify-between gap-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="text-sm font-bold block truncate">
+                    {record.gameName}
+                  </span>
+                  <div className="text-xs opacity-75 font-mono tabular-nums mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span>{formatRecordDateTime(record.date)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatRecordDuration(record.durationSeconds)}</span>
+                    {record.difficulty && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans">{record.difficulty}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="text-xl font-extrabold text-[var(--theme-accent-hover)] font-mono tabular-nums block leading-none">
+                    {record.turns}
+                  </span>
+                  <span className="text-[11px] opacity-70 block mt-1">
+                    {record.turns === 1 ? 'move' : 'moves'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-6 text-xs opacity-65">
+            {isLoadingBestMoves
+              ? 'Loading your completed game records...'
+              : bestMovesMode === 'games'
+              ? 'No completed lobby game wins recorded yet. Win a game in the lobby to set your least-moves record.'
+              : 'No completed daily challenge wins recorded yet. Solve a daily challenge to log your fewest moves.'}
+          </div>
+        )}
       </div>
 
       {/* Recent Matches */}

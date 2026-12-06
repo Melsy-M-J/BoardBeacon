@@ -819,170 +819,6 @@ export async function updateUserPreferences(
   }
 }
 
-async function probeRejectedProgressUpdate(
-  uid: string,
-  progressRef: ReturnType<typeof doc>,
-  progressUpdate: Record<string, unknown>,
-  fullPayload: Record<string, unknown>,
-  existingData: Record<string, unknown> | null,
-  existed: boolean,
-  originalError: unknown
-): Promise<never> {
-  const existingKeys = existingData ? Object.keys(existingData).sort().join(',') : 'none';
-  const existingFails = existingData
-    ? diagnoseProgressPayloadForRules(uid, existingData).join('|') || 'none'
-    : 'missing';
-  const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload).join('|') || 'none';
-  const shape = summarizeNonPiiProgressShape(uid, fullPayload);
-  const probeResults: string[] = [];
-
-  try {
-    const anchorSnap = await getDoc(doc(db, 'users', uid));
-    const anchorData = anchorSnap.exists() ? (anchorSnap.data() as Record<string, unknown>) : null;
-    probeResults.push(
-      `anchor=${anchorSnap.exists()}:${anchorData?.uid === uid}:${anchorData?.role === 'player'}`
-    );
-  } catch (anchorErr) {
-    const aCode = (anchorErr as { code?: string })?.code || 'err';
-    probeResults.push(`anchor=FAIL(${aCode})`);
-  }
-
-  try {
-    await updateDoc(progressRef, { updatedAt: serverTimestamp() });
-    probeResults.push('ts:ok');
-    if (existingData) {
-      const changedKeys = Object.keys(progressUpdate).filter(
-        (k) =>
-          k !== 'updatedAt' &&
-          (!(k in existingData) || JSON.stringify(progressUpdate[k]) !== JSON.stringify(existingData[k]))
-      );
-      for (const k of changedKeys) {
-        try {
-          await updateDoc(progressRef, {
-            [k]: progressUpdate[k],
-            updatedAt: serverTimestamp(),
-          });
-          probeResults.push(`${k}:ok`);
-          if (k in existingData) {
-            await updateDoc(progressRef, {
-              [k]: existingData[k],
-              updatedAt: serverTimestamp(),
-            });
-          }
-        } catch (fieldErr) {
-          const fCode = (fieldErr as { code?: string })?.code || 'err';
-          probeResults.push(`${k}:FAIL(${fCode})`);
-          if (k === 'coinTransactions' && Array.isArray(progressUpdate[k])) {
-            const cArr = progressUpdate[k] as Array<Record<string, unknown>>;
-            const c0 = cArr[0];
-            if (c0) {
-              probeResults.push(
-                `c0Meta=${typeof c0.id}:${String(c0.id || '').length}/${typeof c0.type}:${String(c0.type)}/${typeof c0.amount}:${Number(c0.amount)}/${typeof c0.reason}:${String(c0.reason || '').length}/${typeof c0.category}:${String(c0.category)}/${typeof c0.timestamp}:${Number(c0.timestamp)}`
-              );
-            }
-            const subCases: Array<[string, unknown[]]> = [
-              ['cEmpty', []],
-              [
-                'cMinChal',
-                [
-                  {
-                    id: 'coin_probe_1',
-                    type: 'credit',
-                    amount: 10,
-                    reason: 'Challenge Reward',
-                    category: 'challenge',
-                    timestamp: 1700000000000,
-                  },
-                ],
-              ],
-              [
-                'cMinBadge',
-                [
-                  {
-                    id: 'coin_probe_2',
-                    type: 'credit',
-                    amount: 20,
-                    reason: 'Badge Reward',
-                    category: 'badge',
-                    timestamp: 1700000000000,
-                  },
-                ],
-              ],
-              ...(c0 ? ([['c0Only', [c0]]] as Array<[string, unknown[]]>) : []),
-            ];
-            for (const [label, testVal] of [
-              ...subCases,
-              ['cStr', ['probe_string']],
-            ] as Array<[string, unknown[]]>) {
-              try {
-                await updateDoc(progressRef, {
-                  coinTransactions: testVal,
-                  updatedAt: serverTimestamp(),
-                });
-                probeResults.push(`${label}:ok`);
-                if (k in existingData) {
-                  await updateDoc(progressRef, {
-                    coinTransactions: existingData[k],
-                    updatedAt: serverTimestamp(),
-                  });
-                }
-              } catch (subErr) {
-                const sCode = (subErr as { code?: string })?.code || 'err';
-                probeResults.push(`${label}:FAIL(${sCode})`);
-              }
-            }
-            try {
-              await updateDoc(progressRef, {
-                seenGuideIds: Array.from({ length: 31 }, (_, idx) => `g${idx}`),
-                updatedAt: serverTimestamp(),
-              });
-              probeResults.push('seen31:ok');
-              await updateDoc(progressRef, {
-                seenGuideIds: existingData.seenGuideIds ?? [],
-                updatedAt: serverTimestamp(),
-              });
-            } catch (seenErr) {
-              const seenCode = (seenErr as { code?: string })?.code || 'err';
-              probeResults.push(`seen31:FAIL(${seenCode})`);
-            }
-            try {
-              await updateDoc(progressRef, {
-                coinTransactions: [
-                  {
-                    id: 'coin_probe_1',
-                    type: 'credit',
-                    amount: 10,
-                    reason: 'Challenge Reward',
-                    category: 'challenge',
-                    timestamp: 1700000000000,
-                  },
-                ],
-                xpTransactions: [],
-                updatedAt: serverTimestamp(),
-              });
-              probeResults.push('cWithEmptyXp:ok');
-              await updateDoc(progressRef, {
-                coinTransactions: existingData.coinTransactions ?? [],
-                xpTransactions: existingData.xpTransactions ?? [],
-                updatedAt: serverTimestamp(),
-              });
-            } catch (cxErr) {
-              const cxCode = (cxErr as { code?: string })?.code || 'err';
-              probeResults.push(`cWithEmptyXp:FAIL(${cxCode})`);
-            }
-          }
-        }
-      }
-    }
-  } catch (tsErr) {
-    const tsCode = (tsErr as { code?: string })?.code || 'err';
-    probeResults.push(`ts:FAIL(${tsCode})`);
-  }
-
-  const origMsg = originalError instanceof Error ? originalError.message : String(originalError);
-  const diagMsg = `${origMsg} [step=update_valid_existing_rejected; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; probe=${probeResults.join(',') || 'none'}; fails=${ruleFails}; ${shape}]`;
-  handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
-}
 
 export async function saveUserProgress(uid: string, profile: UserProfile): Promise<void> {
   const progressRef = doc(db, 'users', uid, 'progress', 'state');
@@ -1035,15 +871,7 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
         if (!existed || existingInvalid) {
           await setDoc(progressRef, fullPayload);
         } else {
-          await probeRejectedProgressUpdate(
-            uid,
-            progressRef,
-            progressUpdate,
-            fullPayload,
-            existingData,
-            existed,
-            error
-          );
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
         }
       } catch (migrationError) {
         const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
@@ -1073,30 +901,6 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
   }
 }
 
-function summarizeNonPiiProgressShape(uid: string, data: Record<string, unknown>): string {
-  const cTx = Array.isArray(data.coinTransactions) ? (data.coinTransactions as Array<Record<string, unknown>>) : [];
-  const xTx = Array.isArray(data.xpTransactions) ? (data.xpTransactions as Array<Record<string, unknown>>) : [];
-  const badges = Array.isArray(data.unlockedBadges) ? (data.unlockedBadges as Array<Record<string, unknown>>) : [];
-  const games = Array.isArray(data.recentGames) ? (data.recentGames as Array<Record<string, unknown>>) : [];
-  const sad = Array.isArray(data.streakActivityDates) ? data.streakActivityDates : [];
-  const comp = Array.isArray(data.completedChallengeIds) ? data.completedChallengeIds : [];
-  const unl = Array.isArray(data.unlockedChallengeIds) ? data.unlockedChallengeIds : [];
-  const guides = Array.isArray(data.seenGuideIds) ? data.seenGuideIds : [];
-  const gs = (data.globalStats as Record<string, unknown>) || {};
-  const llb = data.lastLoginBonus as Record<string, unknown> | undefined;
-
-  const parts = [
-    `uidMatch=${data.uid === uid}`,
-    `arr=${sad.length}/${comp.length}/${unl.length}/${cTx.length}/${xTx.length}/${guides.length}/${badges.length}/${games.length}`,
-    `gs=${Object.keys(gs).sort().join(',')}:${gs.gamesPlayed},${gs.gamesWon},${gs.gamesLost},${gs.gamesDrawn},${gs.winStreak},${gs.bestStreak}`,
-    `llb=${llb ? Object.keys(llb).sort().join(',') : 'none'}`,
-    cTx.length > 0 ? `c0=${Object.keys(cTx[0] || {}).sort().join(',')}:${String(cTx[0]?.type)}/${String(cTx[0]?.category)}/${typeof cTx[0]?.amount}:${Number(cTx[0]?.amount)}` : 'c0=empty',
-    xTx.length > 0 ? `x0=${Object.keys(xTx[0] || {}).sort().join(',')}:${String(xTx[0]?.category)}/${typeof xTx[0]?.amount}:${Number(xTx[0]?.amount)}` : 'x0=empty',
-    badges.length > 0 ? `b0=${Object.keys(badges[0] || {}).sort().join(',')}:idLen=${String(badges[0]?.id || '').length}` : 'b0=empty',
-    games.length > 0 ? `g0=${Object.keys(games[0] || {}).sort().join(',')}:idLen=${String(games[0]?.id || '').length}` : 'g0=empty',
-  ];
-  return parts.join('; ');
-}
 
 export async function recordMatchToDatabase(
   uid: string,
@@ -1193,27 +997,14 @@ export async function recordMatchToDatabase(
           step = 'create_full';
           await setDoc(progressRef, fullPayload);
         } else {
-          step = 'update_valid_existing_rejected';
-          await probeRejectedProgressUpdate(
-            uid,
-            progressRef,
-            progressUpdate,
-            fullPayload,
-            existingData,
-            existed,
-            error
-          );
+          handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
         }
       } catch (migrationError) {
         const errMsg = migrationError instanceof Error ? migrationError.message : String(migrationError);
         if (errMsg.includes('"operationType"')) {
           throw migrationError;
         }
-        const origMsg = error instanceof Error ? error.message : String(error);
-        const ruleFails = diagnoseProgressPayloadForRules(uid, fullPayload);
-        const shape = summarizeNonPiiProgressShape(uid, fullPayload);
-        const diagMsg = `${errMsg} [step=${step}; existed=${existed}; existingKeys=${existingKeys}; existingFails=${existingFails}; orig=${origMsg}; fails=${ruleFails.join('|') || 'none'}; ${shape}]`;
-        handleFirestoreError(new Error(diagMsg), OperationType.UPDATE, `users/${uid}/progress/state`);
+        handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
       }
     } else {
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
