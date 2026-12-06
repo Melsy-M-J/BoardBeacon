@@ -93,10 +93,10 @@ service cloud.firestore {
       return tx is map
         && tx.keys().hasOnly(['id', 'type', 'amount', 'reason', 'category', 'timestamp'])
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
-        && tx.type is string && tx.type in ['credit', 'debit']
+        && tx.type in ['credit', 'debit']
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
-        && tx.category is string && tx.category in ['challenge', 'badge', 'archive_unlock']
+        && tx.category in ['challenge', 'badge', 'archive_unlock']
         && tx.timestamp is number && tx.timestamp > 0;
     }
 
@@ -106,7 +106,7 @@ service cloud.firestore {
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
-        && tx.category is string && tx.category in ['challenge', 'daily_login', 'welcome_bonus', 'match']
+        && tx.category in ['challenge', 'daily_login', 'welcome_bonus', 'match']
         && tx.timestamp is number && tx.timestamp > 0;
     }
 
@@ -121,31 +121,12 @@ service cloud.firestore {
     }
 
     function isValidUserProgress(data, userId) {
-      return data.keys().hasAll([
-          'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
-          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays',
-          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
-          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
-        ])
-        && isValidId(data.uid)
-        && data.uid == userId
+      return data.uid == userId
         && data.uid == request.auth.uid
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
         && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 16
         && data.soundEnabled is bool
-        && data.theme is string
-        && data.theme.size() <= 32
         && data.theme in ['classic-midnight', 'neon-cyberpunk', 'minimalist-paper', 'walnut-woodcraft', 'emerald-casino']
-        && data.aiDifficulty is string
-        && data.aiDifficulty.size() <= 16
         && data.aiDifficulty in ['Easy', 'Medium', 'Hard', 'Impossible']
         && data.points is number && data.points >= 0
         && data.coins is number && data.coins >= 0
@@ -185,6 +166,17 @@ service cloud.firestore {
         && data.recentGames.size() <= 20
         && (data.recentGames.size() == 0 || isValidRecentGame(data.recentGames[0]))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProgressCreate(data, userId) {
+      return data.keys().hasOnly([
+          'uid', 'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty',
+          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
+          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
+          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
+        ])
+        && isValidUserProgress(data, userId);
     }
 
     function isValidProgressUpdateAction(changedKeys) {
@@ -301,16 +293,14 @@ service cloud.firestore {
 
       // Full user profile, preferences, streaks, badges, stats, and recent match summary
       match /progress/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+        allow get: if isValidId(userId) && docId == 'state' && isVerifiedOwner(userId);
         allow create: if isValidId(userId)
-          && isValidId(docId)
           && docId == 'state'
           && isVerifiedOwner(userId)
-          && isValidUserProgress(incoming(), userId)
+          && isValidUserProgressCreate(incoming(), userId)
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId);
         allow update: if isValidId(userId)
-          && isValidId(docId)
           && docId == 'state'
           && isVerifiedOwner(userId)
           && isValidUserProgress(incoming(), userId)
@@ -318,7 +308,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId)
           && isValidProgressUpdateAction(incoming().diff(existing()).affectedKeys());
-        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+        allow delete: if isValidId(userId) && docId == 'state' && isVerifiedOwner(userId);
       }
 
       // Detailed recorded matches subcollection
