@@ -13,18 +13,18 @@ export const ALL_BADGES: Badge[] = [
     rarity: 'Common',
   },
   {
-    id: 'streak_3',
-    name: 'Triple Threat',
-    description: 'Maintained a 3-day Daily Challenge completion streak.',
-    icon: '🔥',
-    rarity: 'Rare',
+    id: 'archive_scholar',
+    name: 'Archive Explorer',
+    description: 'Solved a previous-day puzzle from the Weekly Challenges Archive.',
+    icon: '📜',
+    rarity: 'Common',
   },
   {
-    id: 'streak_7',
-    name: 'Weekly Champion',
-    description: 'Conquered 7 Daily Challenges in a row without breaking streak.',
-    icon: '👑',
-    rarity: 'Epic',
+    id: 'fork_master',
+    name: 'Master of the Fork',
+    description: 'Executed an unstoppable dual-threat fork in Tic-Tac-Toe.',
+    icon: '🍴',
+    rarity: 'Common',
   },
   {
     id: 'chess_tactician',
@@ -41,13 +41,6 @@ export const ALL_BADGES: Badge[] = [
     rarity: 'Rare',
   },
   {
-    id: 'fork_master',
-    name: 'Master of the Fork',
-    description: 'Executed an unstoppable dual-threat fork in Tic-Tac-Toe.',
-    icon: '🍴',
-    rarity: 'Common',
-  },
-  {
     id: 'checker_hawk',
     name: 'Crown Reaper',
     description: 'Pulled off a multi-jump sequence to win a Checkers challenge.',
@@ -55,10 +48,73 @@ export const ALL_BADGES: Badge[] = [
     rarity: 'Rare',
   },
   {
+    id: 'sudoku_savant',
+    name: 'Matrix Savant',
+    description: 'Solved a Sudoku precision grid Daily Challenge.',
+    icon: '🔢',
+    rarity: 'Rare',
+  },
+  {
+    id: 'hard_puzzle_victor',
+    name: 'Crucible Solver',
+    description: 'Conquered a Hard-difficulty Daily Challenge puzzle.',
+    icon: '🛡️',
+    rarity: 'Rare',
+  },
+  {
+    id: 'streak_3',
+    name: 'Triple Threat',
+    description: 'Maintained a 3-day Daily Challenge completion streak.',
+    icon: '🔥',
+    rarity: 'Rare',
+  },
+  {
+    id: 'challenge_collector_5',
+    name: 'Puzzle Enthusiast',
+    description: 'Completed 5 Daily Challenges across your BoardBeacon career.',
+    icon: '🧩',
+    rarity: 'Rare',
+  },
+  {
+    id: 'streak_7',
+    name: 'Weekly Champion',
+    description: 'Conquered 7 Daily Challenges in a row without breaking streak.',
+    icon: '👑',
+    rarity: 'Epic',
+  },
+  {
+    id: 'challenge_collector_10',
+    name: 'Enigma Veteran',
+    description: 'Completed 10 Daily Challenges across your BoardBeacon career.',
+    icon: '🗝️',
+    rarity: 'Epic',
+  },
+  {
+    id: 'streak_14',
+    name: 'Fortnight Tactician',
+    description: 'Sustained a 14-day Daily Challenge streak without missing a beat.',
+    icon: '☄️',
+    rarity: 'Epic',
+  },
+  {
     id: 'puzzle_perfectionist',
     name: 'Beacon Legend',
-    description: 'Accumulated over 1,000 Challenge Points across daily missions.',
+    description: 'Accumulated over 1,000 XP across BoardBeacon challenges and matches.',
     icon: '🏆',
+    rarity: 'Legendary',
+  },
+  {
+    id: 'points_2500',
+    name: 'Astral Sovereign',
+    description: 'Reached 2,500+ total XP across challenges and daily play.',
+    icon: '🌌',
+    rarity: 'Legendary',
+  },
+  {
+    id: 'streak_30',
+    name: 'Eternal Flame',
+    description: 'Held an extraordinary 30-day Daily Challenge streak.',
+    icon: '💎',
     rarity: 'Legendary',
   },
 ];
@@ -199,7 +255,7 @@ const CHALLENGE_POOL: Omit<DailyChallenge, 'id' | 'date' | 'dayOfWeek'>[] = [
     gameName: 'Sudoku',
     difficulty: 'Medium',
     points: 140,
-    badgeReward: ALL_BADGES.find((b) => b.id === 'daily_starter'),
+    badgeReward: ALL_BADGES.find((b) => b.id === 'sudoku_savant'),
     objective: 'Complete the key central 3x3 block without duplicate numbers!',
     condition: 'Place numbers 3, 7, and 9 in their precise vacant cells.',
     hint: 'Check horizontal rows to see which rows already contain a 7 — Row 5 already has 7 at the far left, so 7 must go in Row 4 (top-left of the central box)!',
@@ -311,4 +367,39 @@ export function getTimeUntilNextChallenge(): { hours: number; minutes: number; s
   const seconds = totalSec % 60;
 
   return { hours, minutes, seconds };
+}
+
+export function evaluateChallengeMilestoneBadges(params: {
+  completedCount: number;
+  dailyStreak: number;
+  bestDailyStreak?: number;
+  points: number;
+  existingBadgeIds: Set<string>;
+}): Badge[] {
+  const { completedCount, dailyStreak, bestDailyStreak = 0, points, existingBadgeIds } = params;
+  const peakStreak = Math.max(dailyStreak, bestDailyStreak);
+  const checks: Array<{ id: string; met: boolean }> = [
+    { id: 'daily_starter', met: completedCount >= 1 },
+    { id: 'challenge_collector_5', met: completedCount >= 5 },
+    { id: 'challenge_collector_10', met: completedCount >= 10 },
+    { id: 'streak_3', met: peakStreak >= 3 },
+    { id: 'streak_7', met: peakStreak >= 7 },
+    { id: 'streak_14', met: peakStreak >= 14 },
+    { id: 'streak_30', met: peakStreak >= 30 },
+    { id: 'puzzle_perfectionist', met: points >= 1000 },
+    { id: 'points_2500', met: points >= 2500 },
+  ];
+
+  const unlocked: Badge[] = [];
+  const now = Date.now();
+  for (const check of checks) {
+    if (check.met && !existingBadgeIds.has(check.id)) {
+      const def = ALL_BADGES.find((b) => b.id === check.id);
+      if (def) {
+        unlocked.push({ ...def, unlockedAt: now });
+        existingBadgeIds.add(check.id);
+      }
+    }
+  }
+  return unlocked;
 }

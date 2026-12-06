@@ -27,6 +27,25 @@ export function getLoginBonusForStreak(streakDay: number): number {
 
 export const GAME_ACHIEVEMENTS: GameAchievement[] = [
   {
+    id: 'first_match',
+    name: 'Opening Move',
+    description: 'Complete your very first recorded match in any BoardBeacon game.',
+    icon: '🎲',
+    rarity: 'Common',
+    category: 'Progression',
+    conditionText: 'Play 1 match',
+    targetValue: 1,
+    unit: 'match',
+    evaluate: (user) => {
+      const played = user.globalStats?.gamesPlayed || 0;
+      return {
+        current: Math.min(1, played),
+        max: 1,
+        isUnlocked: played >= 1,
+      };
+    },
+  },
+  {
     id: 'first_win',
     name: 'First Win',
     description: 'Claim your very first victory in any game against the AI.',
@@ -42,6 +61,120 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
         current: Math.min(1, wins),
         max: 1,
         isUnlocked: wins >= 1,
+      };
+    },
+  },
+  {
+    id: 'board_veteran',
+    name: 'Board Veteran',
+    description: 'Engage in battle across 10 total recorded matches in BoardBeacon.',
+    icon: '⚔️',
+    rarity: 'Common',
+    category: 'Progression',
+    conditionText: 'Play 10 matches',
+    targetValue: 10,
+    unit: 'matches',
+    evaluate: (user) => {
+      const played = user.globalStats?.gamesPlayed || 0;
+      return {
+        current: Math.min(10, played),
+        max: 10,
+        isUnlocked: played >= 10,
+      };
+    },
+  },
+  {
+    id: 'seasoned_competitor',
+    name: 'Seasoned Competitor',
+    description: 'Play 25 total recorded matches across any BoardBeacon modes.',
+    icon: '🛡️',
+    rarity: 'Rare',
+    category: 'Progression',
+    conditionText: 'Play 25 matches',
+    targetValue: 25,
+    unit: 'matches',
+    evaluate: (user) => {
+      const played = user.globalStats?.gamesPlayed || 0;
+      return {
+        current: Math.min(25, played),
+        max: 25,
+        isUnlocked: played >= 25,
+      };
+    },
+  },
+  {
+    id: 'arena_centurion',
+    name: 'Arena Centurion',
+    description: 'Log 50 total matches across your BoardBeacon tabletop career.',
+    icon: '🏛️',
+    rarity: 'Epic',
+    category: 'Progression',
+    conditionText: 'Play 50 matches',
+    targetValue: 50,
+    unit: 'matches',
+    evaluate: (user) => {
+      const played = user.globalStats?.gamesPlayed || 0;
+      return {
+        current: Math.min(50, played),
+        max: 50,
+        isUnlocked: played >= 50,
+      };
+    },
+  },
+  {
+    id: 'login_streak_3',
+    name: 'Daily Regular',
+    description: 'Check in to BoardBeacon on 3 consecutive days to build momentum.',
+    icon: '🗓️',
+    rarity: 'Rare',
+    category: 'Progression',
+    conditionText: '3-day login streak',
+    targetValue: 3,
+    unit: 'days',
+    evaluate: (user) => {
+      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      return {
+        current: Math.min(3, streak),
+        max: 3,
+        isUnlocked: streak >= 3,
+      };
+    },
+  },
+  {
+    id: 'login_streak_7',
+    name: 'Weekly Devotee',
+    description: 'Visit BoardBeacon for 7 consecutive days to earn the maximum daily login bonus.',
+    icon: '✨',
+    rarity: 'Epic',
+    category: 'Progression',
+    conditionText: '7-day login streak',
+    targetValue: 7,
+    unit: 'days',
+    evaluate: (user) => {
+      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      return {
+        current: Math.min(7, streak),
+        max: 7,
+        isUnlocked: streak >= 7,
+      };
+    },
+  },
+  {
+    id: 'loyal_regular_15',
+    name: 'Dedicated Patron',
+    description: 'Check in to BoardBeacon across 15 total active days.',
+    icon: '🌟',
+    rarity: 'Epic',
+    category: 'Progression',
+    conditionText: '15 total login days',
+    targetValue: 15,
+    unit: 'days',
+    evaluate: (user) => {
+      const days = user.totalLoginDays || 0;
+      return {
+        current: Math.min(15, days),
+        max: 15,
+        isUnlocked: days >= 15,
       };
     },
   },
@@ -64,6 +197,156 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
         current: Math.min(3, streak),
         max: 3,
         isUnlocked: streak >= 3,
+      };
+    },
+  },
+  {
+    id: 'versatile_champion',
+    name: 'Versatile Champion',
+    description: 'Prove your tactical breadth by winning matches in at least 3 distinct games.',
+    icon: '🎭',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win across 3 distinct games',
+    targetValue: 3,
+    unit: 'games',
+    evaluate: (user) => {
+      const statsList = user.stats ? Object.values(user.stats) : [];
+      const gamesWonCount = statsList.filter(
+        (s) => s && s.gamesWon > 0
+      ).length;
+      return {
+        current: Math.min(3, gamesWonCount),
+        max: 3,
+        isUnlocked: gamesWonCount >= 3,
+      };
+    },
+  },
+  {
+    id: 'all_rounder',
+    name: 'All-Rounder',
+    description: 'Claim victory in at least 6 different BoardBeacon games.',
+    icon: '🧭',
+    rarity: 'Epic',
+    category: 'Skill',
+    conditionText: 'Win across 6 distinct games',
+    targetValue: 6,
+    unit: 'games',
+    evaluate: (user) => {
+      const statsList = user.stats ? Object.values(user.stats) : [];
+      const gamesWonCount = statsList.filter(
+        (s) => s && s.gamesWon > 0
+      ).length;
+      return {
+        current: Math.min(6, gamesWonCount),
+        max: 6,
+        isUnlocked: gamesWonCount >= 6,
+      };
+    },
+  },
+  {
+    id: 'swift_victor',
+    name: 'Speed Demon',
+    description: 'Execute a lightning-fast triumph in 60 seconds or fewer.',
+    icon: '⚡',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win a match under 60 seconds',
+    targetValue: 1,
+    unit: 'win',
+    evaluate: (user) => {
+      const hasQuickWin = Boolean(
+        user.recentGames?.some(
+          (g) => g.result === 'win' && g.durationSeconds > 0 && g.durationSeconds <= 60
+        )
+      );
+      return {
+        current: hasQuickWin ? 1 : 0,
+        max: 1,
+        isUnlocked: hasQuickWin,
+      };
+    },
+  },
+  {
+    id: 'precision_finisher',
+    name: 'Precision Finisher',
+    description: 'Wrap up a victory in 10 moves or fewer with surgical efficiency.',
+    icon: '🎯',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win in 10 moves or fewer',
+    targetValue: 1,
+    unit: 'win',
+    evaluate: (user) => {
+      const hasEfficientWin = Boolean(
+        user.recentGames?.some(
+          (g) => g.result === 'win' && g.turns > 0 && g.turns <= 10
+        )
+      );
+      return {
+        current: hasEfficientWin ? 1 : 0,
+        max: 1,
+        isUnlocked: hasEfficientWin,
+      };
+    },
+  },
+  {
+    id: 'chess_victor',
+    name: 'Royal Tactician',
+    description: 'Outplay your opponent to secure 3 victories on the Chess board.',
+    icon: '♟️',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win 3 Chess matches',
+    targetValue: 3,
+    unit: 'wins',
+    evaluate: (user) => {
+      const wins = user.stats?.chess?.gamesWon || 0;
+      return {
+        current: Math.min(3, wins),
+        max: 3,
+        isUnlocked: wins >= 3,
+      };
+    },
+  },
+  {
+    id: 'checkers_victor',
+    name: 'Diagonal Ace',
+    description: 'Capture and crown your way to 3 victories in Checkers.',
+    icon: '🔴',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win 3 Checkers matches',
+    targetValue: 3,
+    unit: 'wins',
+    evaluate: (user) => {
+      const wins = user.stats?.checkers?.gamesWon || 0;
+      return {
+        current: Math.min(3, wins),
+        max: 3,
+        isUnlocked: wins >= 3,
+      };
+    },
+  },
+  {
+    id: 'puzzle_ace',
+    name: 'Mind Sculptor',
+    description: 'Secure 5 total wins across Sudoku, Memory Match, and Mahjong.',
+    icon: '🧩',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win 5 puzzle/brain games',
+    targetValue: 5,
+    unit: 'wins',
+    evaluate: (user) => {
+      const wins =
+        (user.stats?.sudoku?.gamesWon || 0) +
+        (user.stats?.['memory-game']?.gamesWon || 0) +
+        (user.stats?.mahjong?.gamesWon || 0);
+      return {
+        current: Math.min(5, wins),
+        max: 5,
+        isUnlocked: wins >= 5,
       };
     },
   },
@@ -93,66 +376,25 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     },
   },
   {
-    id: 'board_veteran',
-    name: 'Board Veteran',
-    description: 'Engage in battle across 10 total recorded matches in BoardBeacon.',
-    icon: '⚔️',
-    rarity: 'Common',
-    category: 'Progression',
-    conditionText: 'Play 10 matches',
-    targetValue: 10,
-    unit: 'matches',
-    evaluate: (user) => {
-      const played = user.globalStats?.gamesPlayed || 0;
-      return {
-        current: Math.min(10, played),
-        max: 10,
-        isUnlocked: played >= 10,
-      };
-    },
-  },
-  {
-    id: 'versatile_champion',
-    name: 'Versatile Champion',
-    description: 'Prove your tactical breadth by winning matches in at least 3 distinct games.',
-    icon: '🌟',
-    rarity: 'Rare',
-    category: 'Skill',
-    conditionText: 'Win across 3 distinct games',
-    targetValue: 3,
-    unit: 'games',
-    evaluate: (user) => {
-      const statsList = user.stats ? Object.values(user.stats) : [];
-      const gamesWonCount = statsList.filter(
-        (s) => s && s.gamesWon > 0
-      ).length;
-      return {
-        current: Math.min(3, gamesWonCount),
-        max: 3,
-        isUnlocked: gamesWonCount >= 3,
-      };
-    },
-  },
-  {
-    id: 'swift_victor',
-    name: 'Speed Demon',
-    description: 'Execute a lightning-fast triumph in 60 seconds or fewer.',
-    icon: '⚡',
-    rarity: 'Rare',
-    category: 'Skill',
-    conditionText: 'Win a match under 60 seconds',
+    id: 'impossible_slayer',
+    name: 'Impossible Slayer',
+    description: 'Conquer the AI at its peak strength on Impossible difficulty.',
+    icon: '🐉',
+    rarity: 'Legendary',
+    category: 'Mastery',
+    conditionText: 'Win on Impossible difficulty',
     targetValue: 1,
     unit: 'win',
     evaluate: (user) => {
-      const hasQuickWin = Boolean(
+      const hasImpossibleWin = Boolean(
         user.recentGames?.some(
-          (g) => g.result === 'win' && g.durationSeconds > 0 && g.durationSeconds <= 60
+          (g) => g.result === 'win' && g.difficulty === 'Impossible'
         )
       );
       return {
-        current: hasQuickWin ? 1 : 0,
+        current: hasImpossibleWin ? 1 : 0,
         max: 1,
-        isUnlocked: hasQuickWin,
+        isUnlocked: hasImpossibleWin,
       };
     },
   },
@@ -172,6 +414,25 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
         current: Math.min(10, wins),
         max: 10,
         isUnlocked: wins >= 10,
+      };
+    },
+  },
+  {
+    id: 'grand_champion',
+    name: 'Grand Champion',
+    description: 'Amass 25 total victories across all BoardBeacon arenas.',
+    icon: '🏅',
+    rarity: 'Epic',
+    category: 'Mastery',
+    conditionText: 'Win 25 total matches',
+    targetValue: 25,
+    unit: 'wins',
+    evaluate: (user) => {
+      const wins = user.globalStats?.gamesWon || 0;
+      return {
+        current: Math.min(25, wins),
+        max: 25,
+        isUnlocked: wins >= 25,
       };
     },
   },
@@ -198,40 +459,46 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     },
   },
   {
-    id: 'login_streak_3',
-    name: 'Daily Regular',
-    description: 'Check in to BoardBeacon on 3 consecutive days to build momentum.',
-    icon: '🗓️',
-    rarity: 'Rare',
-    category: 'Progression',
-    conditionText: '3-day login streak',
-    targetValue: 3,
-    unit: 'days',
+    id: 'immortal_streak',
+    name: 'Immortal Streak',
+    description: 'String together 10 consecutive match victories without a single defeat.',
+    icon: '☄️',
+    rarity: 'Legendary',
+    category: 'Mastery',
+    conditionText: 'Reach a 10-game win streak',
+    targetValue: 10,
+    unit: 'streak',
     evaluate: (user) => {
-      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      const streak = Math.max(
+        user.globalStats?.bestStreak || 0,
+        user.globalStats?.winStreak || 0
+      );
       return {
-        current: Math.min(3, streak),
-        max: 3,
-        isUnlocked: streak >= 3,
+        current: Math.min(10, streak),
+        max: 10,
+        isUnlocked: streak >= 10,
       };
     },
   },
   {
-    id: 'login_streak_7',
-    name: 'Weekly Devotee',
-    description: 'Visit BoardBeacon for 7 consecutive days to earn the maximum daily login bonus.',
-    icon: '✨',
-    rarity: 'Epic',
+    id: 'grand_conqueror',
+    name: 'Grand Conqueror',
+    description: 'Achieve mastery across the entire library by winning in all 9 games.',
+    icon: '🌍',
+    rarity: 'Legendary',
     category: 'Mastery',
-    conditionText: '7-day login streak',
-    targetValue: 7,
-    unit: 'days',
+    conditionText: 'Win in all 9 games',
+    targetValue: 9,
+    unit: 'games',
     evaluate: (user) => {
-      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      const statsList = user.stats ? Object.values(user.stats) : [];
+      const gamesWonCount = statsList.filter(
+        (s) => s && s.gamesWon > 0
+      ).length;
       return {
-        current: Math.min(7, streak),
-        max: 7,
-        isUnlocked: streak >= 7,
+        current: Math.min(9, gamesWonCount),
+        max: 9,
+        isUnlocked: gamesWonCount >= 9,
       };
     },
   },

@@ -55,6 +55,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
   const [achievementFilter, setAchievementFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
+  const [achievementCategory, setAchievementCategory] = useState<'all' | 'Progression' | 'Skill' | 'Mastery'>('all');
   const [matchPage, setMatchPage] = useState(1);
   const [matchPageSize, setMatchPageSize] = useState(5);
   const [cloudMatches, setCloudMatches] = useState<MatchHistoryEntry[] | null>(null);
@@ -83,6 +84,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
   const achievementSummary = evaluateAllAchievements(user);
   const filteredAchievements = achievementSummary.evaluations.filter((ev) => {
+    if (achievementCategory !== 'all' && ev.achievement.category !== achievementCategory) {
+      return false;
+    }
     if (achievementFilter === 'unlocked') return ev.isUnlocked;
     if (achievementFilter === 'locked') return !ev.isUnlocked;
     return true;
@@ -493,20 +497,38 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800 self-start sm:self-auto">
-            {(['all', 'unlocked', 'locked'] as const).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setAchievementFilter(tab)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize transition-colors ${
-                  achievementFilter === tab
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {tab === 'locked' ? 'In Progress' : tab}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+              {(['all', 'Progression', 'Skill', 'Mastery'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setAchievementCategory(cat)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    achievementCategory === cat
+                      ? 'bg-slate-800 text-white border border-slate-700'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {cat === 'all' ? 'All Categories' : cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+              {(['all', 'unlocked', 'locked'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setAchievementFilter(tab)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize transition-colors whitespace-nowrap ${
+                    achievementFilter === tab
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab === 'locked' ? 'In Progress' : tab}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -630,8 +652,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         {filteredAchievements.length === 0 && (
           <div className="text-center py-6 text-slate-500 text-xs">
             {achievementFilter === 'unlocked'
-              ? 'No achievements unlocked yet. Play and win a match to earn First Win!'
-              : 'All achievements unlocked!'}
+              ? `No ${achievementCategory === 'all' ? '' : `${achievementCategory.toLowerCase()} `}achievements unlocked yet. Play matches to unlock honors!`
+              : `All ${achievementCategory === 'all' ? '' : `${achievementCategory.toLowerCase()} `}achievements unlocked!`}
           </div>
         )}
       </div>

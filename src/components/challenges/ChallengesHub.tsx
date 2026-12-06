@@ -397,12 +397,12 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
 
       {/* Badges & Trophies Showcase */}
       <div className="flex flex-col gap-4 bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] rounded-3xl p-6 shadow-xl">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Trophy className="w-5 h-5 text-amber-400" />
             <h3 className="text-base font-bold text-[var(--theme-text-primary)]">Earned Badges & Honors</h3>
-            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-[var(--theme-bg-canvas)]/80 text-[var(--theme-accent-primary)] border border-[var(--theme-border-hairline)]">
-              {user.unlockedBadges.length} / {ALL_BADGES.length} Unlocked
+            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-lg bg-[var(--theme-bg-canvas)]/80 text-[var(--theme-accent-primary)] border border-[var(--theme-border-hairline)] tabular-nums">
+              {ALL_BADGES.filter((badge) => user.unlockedBadges.some((b) => b.id === badge.id)).length} / {ALL_BADGES.length} Unlocked
             </span>
           </div>
           <span className="text-xs text-[var(--theme-text-secondary)]">Complete puzzles and milestones to earn</span>

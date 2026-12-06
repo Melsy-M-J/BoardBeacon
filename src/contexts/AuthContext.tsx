@@ -28,6 +28,7 @@ import {
   ARCHIVE_UNLOCK_COST,
   BADGE_EARNED_COINS,
   CHALLENGE_COMPLETION_COINS,
+  evaluateChallengeMilestoneBadges,
   getTodayDateString,
 } from '../services/challengeService';
 import { evaluateAllAchievements, getLoginBonusForStreak } from '../services/achievementService';
@@ -327,12 +328,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       streakCheck.updatedProfile
     );
     const achCheck = evaluateAllAchievements(updatedProfile);
+    const existingIds = new Set<string>(
+      (updatedProfile.unlockedBadges || []).map((b) => b.id)
+    );
+    achCheck.newBadgesToUnlock.forEach((b) => existingIds.add(b.id));
+
+    const milestoneBadges = evaluateChallengeMilestoneBadges({
+      completedCount: updatedProfile.completedChallengeIds?.length || 0,
+      dailyStreak: updatedProfile.dailyStreak || 0,
+      bestDailyStreak: updatedProfile.bestDailyStreak || 0,
+      points: updatedProfile.points || 0,
+      existingBadgeIds: existingIds,
+    });
+    const combinedNewBadges = [...achCheck.newBadgesToUnlock, ...milestoneBadges];
+
     let finalProfile = updatedProfile;
     let shouldSave = streakCheck.changed || loginChanged;
 
-    if (achCheck.newBadgesToUnlock.length > 0) {
+    if (combinedNewBadges.length > 0) {
       const now = Date.now();
-      const badgeTransactions = achCheck.newBadgesToUnlock.map((badge, idx) =>
+      const badgeTransactions = combinedNewBadges.map((badge, idx) =>
         buildCoinTransaction({
           type: 'credit',
           amount: BADGE_EARNED_COINS,
@@ -343,9 +358,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       finalProfile = {
         ...updatedProfile,
-        coins: (updatedProfile.coins || 0) + achCheck.newBadgesToUnlock.length * BADGE_EARNED_COINS,
+        coins: (updatedProfile.coins || 0) + combinedNewBadges.length * BADGE_EARNED_COINS,
         coinTransactions: appendCoinTransactions(updatedProfile.coinTransactions, badgeTransactions),
-        unlockedBadges: [...updatedProfile.unlockedBadges, ...achCheck.newBadgesToUnlock],
+        unlockedBadges: [...updatedProfile.unlockedBadges, ...combinedNewBadges],
       };
       shouldSave = true;
     }
@@ -828,35 +843,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const updatedPoints = (prev.points || 0) + pointsToAward;
       const currentBadges = [...(prev.unlockedBadges || [])];
+      const existingIds = new Set<string>(currentBadges.map((b) => b.id));
+      const nextCompletedCount = prev.completedChallengeIds.length + 1;
+      const nextBestDailyStreak = Math.max(prev.bestDailyStreak || 0, prev.dailyStreak || 0, newStreak);
 
-      const starterBadge = ALL_BADGES.find((x) => x.id === 'daily_starter');
-      if (starterBadge && !currentBadges.some((b) => b.id === 'daily_starter')) {
-        const b = { ...starterBadge, unlockedAt: Date.now() };
-        currentBadges.push(b);
-        newlyEarnedBadges.push(b);
-      }
+      const grantChallengeBadge = (badgeId: string) => {
+        if (existingIds.has(badgeId)) return;
+        const def = ALL_BADGES.find((x) => x.id === badgeId);
+        if (!def) return;
+        const unlocked = { ...def, unlockedAt: Date.now() };
+        currentBadges.push(unlocked);
+        newlyEarnedBadges.push(unlocked);
+        existingIds.add(badgeId);
+      };
 
-      if (challenge.badgeReward && !currentBadges.some((b) => b.id === challenge.badgeReward!.id)) {
+      if (challenge.badgeReward && !existingIds.has(challenge.badgeReward.id)) {
         const b = { ...challenge.badgeReward, unlockedAt: Date.now() };
         currentBadges.push(b);
         newlyEarnedBadges.push(b);
+        existingIds.add(b.id);
       }
 
-      if (newStreak >= 3 && !currentBadges.some((b) => b.id === 'streak_3')) {
-        const b = { ...ALL_BADGES.find((x) => x.id === 'streak_3')!, unlockedAt: Date.now() };
-        currentBadges.push(b);
-        newlyEarnedBadges.push(b);
+      if (!isTodayChallenge) {
+        grantChallengeBadge('archive_scholar');
       }
-      if (newStreak >= 7 && !currentBadges.some((b) => b.id === 'streak_7')) {
-        const b = { ...ALL_BADGES.find((x) => x.id === 'streak_7')!, unlockedAt: Date.now() };
-        currentBadges.push(b);
-        newlyEarnedBadges.push(b);
+      if (challenge.difficulty === 'Hard') {
+        grantChallengeBadge('hard_puzzle_victor');
       }
-      if (updatedPoints >= 1000 && !currentBadges.some((b) => b.id === 'puzzle_perfectionist')) {
-        const b = {
-          ...ALL_BADGES.find((x) => x.id === 'puzzle_perfectionist')!,
-          unlockedAt: Date.now(),
-        };
+      if (challenge.gameId === 'sudoku') {
+        grantChallengeBadge('sudoku_savant');
+      }
+
+      const milestoneBadges = evaluateChallengeMilestoneBadges({
+        completedCount: nextCompletedCount,
+        dailyStreak: newStreak,
+        bestDailyStreak: nextBestDailyStreak,
+        points: updatedPoints,
+        existingBadgeIds: existingIds,
+      });
+      for (const b of milestoneBadges) {
         currentBadges.push(b);
         newlyEarnedBadges.push(b);
       }
