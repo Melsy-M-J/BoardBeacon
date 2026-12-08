@@ -188,7 +188,11 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
                 e.stopPropagation();
                 onOpenChallenges();
               }}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-transform active:scale-95 cursor-pointer"
+              className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition-transform active:scale-95 cursor-pointer ${
+                isTodaySolved
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20'
+              }`}
             >
               <span>{isTodaySolved ? 'View Hub' : 'Play Puzzle'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
