@@ -1,4 +1,4 @@
-import React, { useContext, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { DailyChallenge } from '../types/challenges';
@@ -79,7 +79,7 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
   onBack,
   onSelectChallenge,
 }) => {
-  const { user } = useContext(AuthContext);
+  const { user, unlockArchiveChallenge } = useContext(AuthContext);
   const { currentTheme } = useContext(ThemeContext);
 
   const todayStr = getTodayDateString();
@@ -88,6 +88,11 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
   const [viewYear, setViewYear] = useState<number>(todayDateObj.getFullYear());
   const [viewMonth, setViewMonth] = useState<number>(todayDateObj.getMonth());
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUnlockError(null);
+  }, [selectedDateStr]);
 
   const dailyStreak = user.dailyStreak ?? 0;
 
@@ -568,19 +573,44 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
                 </span>
               </button>
             ) : selectedIsPast ? (
-              <button
-                type="button"
-                onClick={onBack}
-                style={{
-                  backgroundColor: 'var(--theme-bg-canvas)',
-                  borderColor: 'var(--theme-border-hairline)',
-                  color: 'var(--theme-text-primary)',
-                }}
-                className="w-full py-2.5 px-4 rounded-xl border hover:border-yellow-400/60 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5 text-yellow-400" />
-                <span>Unlock in Weekly Hub ({ARCHIVE_UNLOCK_COST} Coins)</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = unlockArchiveChallenge(
+                      selectedChallenge.id,
+                      ARCHIVE_UNLOCK_COST,
+                      {
+                        title: selectedChallenge.title,
+                        date: selectedChallenge.date,
+                      }
+                    );
+                    if (!res.success) {
+                      setUnlockError(
+                        res.error ||
+                          `You need ${ARCHIVE_UNLOCK_COST} Coins to unlock and play this puzzle.`
+                      );
+                      return;
+                    }
+                    setUnlockError(null);
+                    onSelectChallenge(selectedChallenge);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--theme-bg-canvas)',
+                    borderColor: 'var(--theme-border-hairline)',
+                    color: 'var(--theme-text-primary)',
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl border hover:border-yellow-400/60 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5 text-yellow-400" />
+                  <span>Unlock & Play Puzzle ({ARCHIVE_UNLOCK_COST} Coins)</span>
+                </button>
+                {unlockError && (
+                  <p className="text-[11px] text-rose-400 text-center leading-snug">
+                    {unlockError}
+                  </p>
+                )}
+              </>
             ) : null
           )}
         </div>
