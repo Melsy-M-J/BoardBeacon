@@ -142,7 +142,7 @@
         },
         "coinTransactions": {
           "type": "array",
-          "description": "Recent coin credit and debit ledger entries (max 200)."
+          "description": "Recent coin credit and debit ledger entries (max 200; categories: challenge, badge, archive_unlock, referral)."
         },
         "xpTransactions": {
           "type": "array",
@@ -311,6 +311,94 @@
         "isPublic",
         "updatedAt"
       ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public non-PII referral code mapping owned by a verified player.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "One-time referral redemption record linking a newly registered player to the referrer (100 coins referrer / 50 coins new user).",
+      "type": "object",
+      "properties": {
+        "referredUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "referrerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "referrerCoins": {
+          "type": "number"
+        },
+        "referredCoins": {
+          "type": "number"
+        },
+        "referrerClaimed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referredUid",
+        "referredName",
+        "referrerUid",
+        "code",
+        "referrerCoins",
+        "referredCoins",
+        "referrerClaimed",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -333,6 +421,14 @@
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Public non-PII ranking summaries for verified players."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Unique uppercase referral code records owned by verified players."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Immutable one-per-user referral redemption ledger; referrer may flip referrerClaimed from false to true once."
     }
   }
 }

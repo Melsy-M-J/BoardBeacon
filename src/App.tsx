@@ -57,6 +57,8 @@ const AppContent: React.FC = () => {
     isAuthModalOpen,
     deleteAccount,
     updateAiDifficulty,
+    referralNotice,
+    clearReferralNotice,
   } = useContext(AuthContext);
 
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
@@ -367,7 +369,21 @@ const AppContent: React.FC = () => {
           setCurrentView(v);
         }}
       />
-      <main className="w-full max-w-5xl mt-20">{renderContent()}</main>
+      <main className="w-full max-w-5xl mt-20">
+        {referralNotice && (
+          <div className="mb-5 px-4 py-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-100 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+            <span>{referralNotice}</span>
+            <button
+              type="button"
+              onClick={clearReferralNotice}
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {renderContent()}
+      </main>
       <footer className="text-center text-slate-500 mt-12 text-xs flex flex-col gap-1 pb-4">
         <div>BoardBeacon · Classic Board Games & Daily Challenges with Move Replay</div>
         <div className="text-slate-600">

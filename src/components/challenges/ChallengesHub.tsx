@@ -172,7 +172,7 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
             </span>
           </div>
           <span className="text-[10px] text-[var(--theme-text-secondary)] leading-snug">
-            +{CHALLENGE_COMPLETION_COINS} per challenge · +{BADGE_EARNED_COINS} per badge · {ARCHIVE_UNLOCK_COST} unlocks past puzzles
+            +{CHALLENGE_COMPLETION_COINS} challenge · +{BADGE_EARNED_COINS} badge · +100 referral · {ARCHIVE_UNLOCK_COST} unlocks past puzzles
           </span>
         </button>
 

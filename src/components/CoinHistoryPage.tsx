@@ -28,6 +28,7 @@ const CATEGORY_LABELS: Record<CoinTransaction['category'], string> = {
   challenge: 'Challenge Reward',
   badge: 'Badge Reward',
   archive_unlock: 'Archive Unlock',
+  referral: 'Referral Bonus',
 };
 
 function formatDateTime(timestamp: number): string {
@@ -130,7 +131,7 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
             Coin Activity & Ledger
           </h1>
           <p className="text-xs text-[var(--theme-text-secondary)] mt-0.5">
-            Track every coin earned from challenges or badges and spent on past puzzles
+            Track coins earned from challenges, badges, and referrals, or spent on past puzzles
           </p>
         </div>
       </div>
@@ -165,7 +166,7 @@ export const CoinHistoryPage: React.FC<CoinHistoryPageProps> = ({
             +{totalAdded} Coins
           </span>
           <span className="text-[11px] text-[var(--theme-text-secondary)] mt-0.5">
-            +{CHALLENGE_COMPLETION_COINS} per challenge · +{BADGE_EARNED_COINS} per badge
+            +{CHALLENGE_COMPLETION_COINS} challenge · +{BADGE_EARNED_COINS} badge · +100 referral
           </span>
         </div>
 

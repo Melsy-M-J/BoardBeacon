@@ -16,7 +16,16 @@ import {
   Trophy,
   Flame,
   Sparkles,
+  Gift,
 } from 'lucide-react';
+import {
+  REFERRED_REWARD_COINS,
+  REFERRER_REWARD_COINS,
+  captureReferralCodeFromUrl,
+  normalizeReferralCode,
+  savePendingReferralCode,
+  clearPendingReferralCode,
+} from '../../services/referralService';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 
@@ -36,11 +45,13 @@ export const AuthPage: React.FC = () => {
     signOutUser,
   } = useContext(AuthContext);
 
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [initialRef] = useState<string>(() => captureReferralCodeFromUrl() || '');
+  const [mode, setMode] = useState<AuthMode>(() => (initialRef ? 'signup' : 'login'));
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [referralInput, setReferralInput] = useState(initialRef);
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
@@ -110,7 +121,17 @@ export const AuthPage: React.FC = () => {
         setLocalError('Passwords do not match.');
         return;
       }
-      await signUpWithEmail(trimmedEmail, password, trimmedName);
+      const cleanRef = normalizeReferralCode(referralInput);
+      if (referralInput.trim() && (cleanRef.length < 6 || cleanRef.length > 12)) {
+        setLocalError('Referral code must be 6 to 12 letters/numbers (or leave it blank).');
+        return;
+      }
+      if (cleanRef) {
+        savePendingReferralCode(cleanRef);
+      } else {
+        clearPendingReferralCode();
+      }
+      await signUpWithEmail(trimmedEmail, password, trimmedName, cleanRef || undefined);
       return;
     }
 
@@ -358,6 +379,15 @@ export const AuthPage: React.FC = () => {
             </div>
           )}
 
+          {mode !== 'forgot' && referralInput && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2.5">
+              <Gift className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>
+                Invite code <span className="font-mono font-bold text-amber-300">{normalizeReferralCode(referralInput)}</span> applied — new accounts earn <strong>+{REFERRED_REWARD_COINS} Coins</strong> (your friend gets <strong>+{REFERRER_REWARD_COINS} Coins</strong>).
+              </span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
             {mode === 'signup' && (
               <div className="flex flex-col gap-1.5">
@@ -442,21 +472,54 @@ export const AuthPage: React.FC = () => {
             )}
 
             {mode === 'signup' && (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-slate-300">Confirm Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
-                    autoComplete="new-password"
-                    required
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
-                  />
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-slate-300">Confirm Password</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      autoComplete="new-password"
+                      required
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
                 </div>
-              </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-300">
+                      Referral Code <span className="text-slate-500 font-normal">(optional)</span>
+                    </label>
+                    <span className="text-[11px] font-medium text-amber-400">
+                      +{REFERRED_REWARD_COINS} Coins for you
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Gift className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={referralInput}
+                      onChange={(e) => {
+                        const next = normalizeReferralCode(e.target.value);
+                        setReferralInput(next);
+                        if (next.length >= 6) {
+                          savePendingReferralCode(next);
+                        } else if (!next) {
+                          clearPendingReferralCode();
+                        }
+                      }}
+                      placeholder="e.g. BB7K9X2M"
+                      maxLength={12}
+                      autoCapitalize="characters"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-sm font-mono tracking-wider text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              </>
             )}
 
             <button

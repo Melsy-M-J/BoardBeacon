@@ -70,8 +70,19 @@ export interface CoinTransaction {
   type: 'credit' | 'debit';
   amount: number;
   reason: string;
-  category: 'challenge' | 'badge' | 'archive_unlock';
+  category: 'challenge' | 'badge' | 'archive_unlock' | 'referral';
   timestamp: number;
+}
+
+export interface ReferralRecord {
+  referredUid: string;
+  referredName: string;
+  referrerUid: string;
+  code: string;
+  referrerCoins: number;
+  referredCoins: number;
+  referrerClaimed: boolean;
+  createdAt: number;
 }
 
 export interface XpTransaction {

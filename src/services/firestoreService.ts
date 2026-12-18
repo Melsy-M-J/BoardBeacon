@@ -169,7 +169,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
       typeof c.reason !== 'string' ||
       c.reason.length < 1 ||
       c.reason.length > 200 ||
-      !['challenge', 'badge', 'archive_unlock'].includes(String(c.category)) ||
+      !['challenge', 'badge', 'archive_unlock', 'referral'].includes(String(c.category)) ||
       typeof c.timestamp !== 'number' ||
       !Number.isFinite(c.timestamp) ||
       c.timestamp <= 0
@@ -321,7 +321,10 @@ function sanitizeBadge(b: Badge): Badge {
 
 function sanitizeCoinTransaction(tx: Partial<CoinTransaction>): CoinTransaction {
   const validCategory =
-    tx.category === 'challenge' || tx.category === 'badge' || tx.category === 'archive_unlock'
+    tx.category === 'challenge' ||
+    tx.category === 'badge' ||
+    tx.category === 'archive_unlock' ||
+    tx.category === 'referral'
       ? tx.category
       : 'challenge';
   return {
@@ -549,7 +552,7 @@ function hydrateProfileFromDoc(
 export async function ensureUserDocuments(
   firebaseUser: User,
   options?: { preferredUsername?: string; authProvider?: 'password' | 'google' }
-): Promise<{ profile: UserProfile; accountDetails: UserAccountDetails }> {
+): Promise<{ profile: UserProfile; accountDetails: UserAccountDetails; isNewUser: boolean }> {
   const uid = firebaseUser.uid;
   const providerId = firebaseUser.providerData?.[0]?.providerId;
   const authProvider: 'password' | 'google' =
@@ -679,6 +682,7 @@ export async function ensureUserDocuments(
         authProvider,
         emailVerified: firebaseUser.emailVerified,
       },
+      isNewUser: false,
     };
   }
 
@@ -740,6 +744,7 @@ export async function ensureUserDocuments(
       authProvider,
       emailVerified: firebaseUser.emailVerified,
     },
+    isNewUser: !progressSnap.exists(),
   };
 }
 

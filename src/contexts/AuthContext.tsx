@@ -22,6 +22,7 @@ import {
   AIDifficulty,
   CoinTransaction,
   XpTransaction,
+  ReferralRecord,
 } from '../types';
 import {
   ALL_BADGES,
@@ -42,6 +43,19 @@ import {
   recordMatchToDatabase,
   resetUserProgressInDatabase,
 } from '../services/firestoreService';
+import {
+  REFERRER_REWARD_COINS,
+  REFERRED_REWARD_COINS,
+  captureReferralCodeFromUrl,
+  clearPendingReferralCode,
+  ensureReferralCodeForUser,
+  fetchMyJoinedReferral,
+  markReferralClaimedByReferrer,
+  redeemReferralCode,
+  savePendingReferralCode,
+  subscribeToSentReferrals,
+  syncReferralCodeOwnerName,
+} from '../services/referralService';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'unverified' | 'authorized';
 
@@ -81,14 +95,15 @@ function normalizeBrokenDailyStreak(profile: UserProfile): {
 }
 
 function buildCoinTransaction(params: {
+  id?: string;
   type: 'credit' | 'debit';
   amount: number;
   reason: string;
-  category: 'challenge' | 'badge' | 'archive_unlock';
+  category: CoinTransaction['category'];
   timestamp?: number;
 }): CoinTransaction {
   return {
-    id: `coin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: (params.id || `coin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 128),
     type: params.type,
     amount: Math.max(1, Math.round(params.amount)),
     reason: params.reason.slice(0, 200),
@@ -220,7 +235,12 @@ interface AuthContextType {
   clearAuthError: () => void;
   isAuthModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  signUpWithEmail: (email: string, password: string, username: string) => Promise<boolean>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    username: string,
+    referralCode?: string
+  ) => Promise<boolean>;
   signInWithEmail: (email: string, password: string) => Promise<boolean>;
   signInWithGoogle: () => Promise<boolean>;
   resendVerificationEmail: () => Promise<boolean>;
@@ -257,6 +277,11 @@ interface AuthContextType {
     cost?: number,
     metadata?: { title?: string; date?: string }
   ) => { success: boolean; error?: string };
+  referralCode: string;
+  sentReferrals: ReferralRecord[];
+  joinedReferral: ReferralRecord | null;
+  referralNotice: string | null;
+  clearReferralNotice: () => void;
 }
 
 const initialProfile: UserProfile = buildDefaultUserProfile('guest', 'Challenger', '', 'password');
@@ -293,6 +318,11 @@ export const AuthContext = createContext<AuthContextType>({
     newStreak: 0,
   }),
   unlockArchiveChallenge: () => ({ success: false }),
+  referralCode: '',
+  sentReferrals: [],
+  joinedReferral: null,
+  referralNotice: null,
+  clearReferralNotice: () => {},
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -306,18 +336,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
+  const [referralCode, setReferralCode] = useState<string>('');
+  const [sentReferrals, setSentReferrals] = useState<ReferralRecord[]>([]);
+  const [joinedReferral, setJoinedReferral] = useState<ReferralRecord | null>(null);
+  const [referralNotice, setReferralNotice] = useState<string | null>(null);
 
+  const referralCodeRef = useRef<string>('');
+  referralCodeRef.current = referralCode;
+  const claimingReferralIdsRef = useRef<Set<string>>(new Set());
   const pendingUsernameRef = useRef<string | undefined>(undefined);
   const unsubscribeProgressRef = useRef<(() => void) | null>(null);
+  const unsubscribeReferralsRef = useRef<(() => void) | null>(null);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearReferralNotice = useCallback(() => setReferralNotice(null), []);
+
+  // Capture ?ref=CODE from URL immediately even before sign-in
+  useEffect(() => {
+    captureReferralCodeFromUrl();
+  }, []);
 
   const hydrateAuthorizedUser = useCallback(async (fbUser: User) => {
     const providerId = fbUser.providerData?.[0]?.providerId;
     const authProvider: 'password' | 'google' =
       providerId === 'google.com' ? 'google' : 'password';
 
-    const { profile, accountDetails: details } = await ensureUserDocuments(fbUser, {
+    const {
+      profile,
+      accountDetails: details,
+      isNewUser,
+    } = await ensureUserDocuments(fbUser, {
       preferredUsername: pendingUsernameRef.current || fbUser.displayName || undefined,
       authProvider,
     });
@@ -365,6 +413,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       shouldSave = true;
     }
 
+    // Redeem pending referral code for brand-new verified accounts (+50 Coins new user / +100 Coins referrer)
+    let resolvedJoinedRef: ReferralRecord | null = null;
+    const pendingRef = captureReferralCodeFromUrl();
+    if (pendingRef) {
+      try {
+        const res = await redeemReferralCode({
+          newUserUid: fbUser.uid,
+          newUserName: finalProfile.username,
+          rawCode: pendingRef,
+          isNewAccount: isNewUser,
+        });
+        if (res.status === 'redeemed' && res.code) {
+          const refTxId = `coin_ref_joined_${fbUser.uid}`;
+          const alreadyHasTx = (finalProfile.coinTransactions || []).some((t) => t.id === refTxId);
+          if (!alreadyHasTx) {
+            const joinedTx = buildCoinTransaction({
+              id: refTxId,
+              type: 'credit',
+              amount: REFERRED_REWARD_COINS,
+              reason: `Referral Sign-Up Bonus (Invited by ${res.referrerName || 'Friend'} · Code: ${res.code})`,
+              category: 'referral',
+              timestamp: Date.now(),
+            });
+            finalProfile = {
+              ...finalProfile,
+              coins: (finalProfile.coins || 0) + REFERRED_REWARD_COINS,
+              coinTransactions: appendCoinTransactions(finalProfile.coinTransactions, [joinedTx]),
+            };
+            shouldSave = true;
+          }
+          setReferralNotice(
+            `Welcome bonus! You earned +${REFERRED_REWARD_COINS} Coins from ${res.referrerName || 'your friend'}'s invite.`
+          );
+          clearPendingReferralCode();
+        } else if (res.status === 'self_referral') {
+          setReferralNotice('You cannot use your own referral code.');
+          clearPendingReferralCode();
+        } else if (res.status === 'invalid_code' && isNewUser) {
+          setReferralNotice(`Referral code "${pendingRef}" was not found, so no bonus was applied.`);
+          clearPendingReferralCode();
+        } else {
+          // already_redeemed or not_new_user — clear silently
+          clearPendingReferralCode();
+        }
+      } catch (err) {
+        console.error('Failed to redeem referral code:', err);
+      }
+    }
+
     if (shouldSave) {
       await saveUserProgress(fbUser.uid, finalProfile);
     }
@@ -374,12 +471,99 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAccountDetails(details);
     setAuthStatus('authorized');
 
+    // Load or create user's own shareable referral code & any joined referral record
+    void ensureReferralCodeForUser(fbUser.uid, finalProfile.username)
+      .then((code) => {
+        setReferralCode(code);
+      })
+      .catch((err) => {
+        console.error('Failed to ensure referral code:', err);
+      });
+
+    void fetchMyJoinedReferral(fbUser.uid)
+      .then((rec) => {
+        resolvedJoinedRef = rec;
+        setJoinedReferral(resolvedJoinedRef);
+      })
+      .catch(() => {});
+
     if (unsubscribeProgressRef.current) {
       unsubscribeProgressRef.current();
     }
     unsubscribeProgressRef.current = subscribeToUserProgress(fbUser, authProvider, (liveProfile) => {
       userRef.current = liveProfile;
       setUser(liveProfile);
+    });
+
+    if (unsubscribeReferralsRef.current) {
+      unsubscribeReferralsRef.current();
+    }
+    unsubscribeReferralsRef.current = subscribeToSentReferrals(fbUser.uid, (records) => {
+      setSentReferrals(records);
+
+      // Automatically claim any unclaimed +100 Coin rewards for friends who created accounts
+      const unclaimed = records.filter(
+        (r) => !r.referrerClaimed && !claimingReferralIdsRef.current.has(r.referredUid)
+      );
+      if (unclaimed.length === 0) return;
+
+      void (async () => {
+        const newlyClaimed: ReferralRecord[] = [];
+        for (const rec of unclaimed) {
+          claimingReferralIdsRef.current.add(rec.referredUid);
+          try {
+            await markReferralClaimedByReferrer(rec.referredUid);
+            newlyClaimed.push(rec);
+          } catch (err) {
+            claimingReferralIdsRef.current.delete(rec.referredUid);
+            console.error('Failed to claim referral reward:', err);
+          }
+        }
+
+        if (newlyClaimed.length === 0) return;
+
+        const prev = userRef.current;
+        const existingTxIds = new Set((prev.coinTransactions || []).map((t) => t.id));
+        const now = Date.now();
+        const freshTxs: CoinTransaction[] = [];
+        let bonusTotal = 0;
+
+        newlyClaimed.forEach((rec, idx) => {
+          const txId = `coin_ref_${rec.referredUid}`;
+          if (existingTxIds.has(txId)) return;
+          freshTxs.push(
+            buildCoinTransaction({
+              id: txId,
+              type: 'credit',
+              amount: REFERRER_REWARD_COINS,
+              reason: `Referral Bonus: ${rec.referredName} joined using your invite`,
+              category: 'referral',
+              timestamp: now + idx,
+            })
+          );
+          bonusTotal += REFERRER_REWARD_COINS;
+        });
+
+        if (bonusTotal > 0) {
+          const updated: UserProfile = {
+            ...prev,
+            coins: (prev.coins || 0) + bonusTotal,
+            coinTransactions: appendCoinTransactions(prev.coinTransactions, freshTxs),
+          };
+          userRef.current = updated;
+          setUser(updated);
+          try {
+            await saveUserProgress(fbUser.uid, updated);
+          } catch (err) {
+            console.error('Failed to persist referral reward coins:', err);
+          }
+          setReferralNotice(
+            newlyClaimed.length === 1
+              ? `${newlyClaimed[0].referredName} joined with your invite! You earned +${REFERRER_REWARD_COINS} Coins.`
+              : `${newlyClaimed.length} friends joined with your invite! You earned +${bonusTotal} Coins.`
+          );
+        }
+      })();
     });
   }, []);
 
@@ -401,10 +585,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unsubscribeProgressRef.current();
         unsubscribeProgressRef.current = null;
       }
+      if (unsubscribeReferralsRef.current) {
+        unsubscribeReferralsRef.current();
+        unsubscribeReferralsRef.current = null;
+      }
 
       if (!fbUser) {
         setFirebaseUser(null);
         setAccountDetails(null);
+        setReferralCode('');
+        setSentReferrals([]);
+        setJoinedReferral(null);
+        claimingReferralIdsRef.current.clear();
         userRef.current = initialProfile;
         setUser(initialProfile);
         setAuthStatus('unauthenticated');
@@ -443,6 +635,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (unsubscribeProgressRef.current) {
         unsubscribeProgressRef.current();
       }
+      if (unsubscribeReferralsRef.current) {
+        unsubscribeReferralsRef.current();
+      }
     };
   }, [hydrateAuthorizedUser]);
 
@@ -467,7 +662,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [authStatus, firebaseUser?.uid]);
 
   const signUpWithEmail = useCallback(
-    async (email: string, password: string, username: string): Promise<boolean> => {
+    async (
+      email: string,
+      password: string,
+      username: string,
+      referralCodeInput?: string
+    ): Promise<boolean> => {
       if (!isFirebaseConfigured || !auth) {
         setAuthError(
           'Firebase configuration is missing. Add VITE_FIREBASE_* environment variables or restore firebase-applet-config.json.'
@@ -479,6 +679,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const cleanName = username.trim().slice(0, 32) || 'Challenger';
         pendingUsernameRef.current = cleanName;
+        if (referralCodeInput && referralCodeInput.trim()) {
+          savePendingReferralCode(referralCodeInput.trim());
+        }
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateFirebaseProfile(cred.user, { displayName: cleanName });
         await sendEmailVerification(cred.user);
@@ -606,6 +809,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeProgressRef.current();
       unsubscribeProgressRef.current = null;
     }
+    if (unsubscribeReferralsRef.current) {
+      unsubscribeReferralsRef.current();
+      unsubscribeReferralsRef.current = null;
+    }
     if (isFirebaseConfigured && auth) {
       await signOut(auth);
     }
@@ -621,6 +828,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateFirebaseProfile(firebaseUser, { displayName: clean }).catch(() => {});
         void updateUserPreferences(firebaseUser.uid, { username: clean }, next);
+        if (referralCodeRef.current) {
+          void syncReferralCodeOwnerName(firebaseUser.uid, referralCodeRef.current, clean);
+        }
       }
     },
     [firebaseUser]
@@ -1042,6 +1252,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recordMatchResult,
         completeDailyChallenge,
         unlockArchiveChallenge,
+        referralCode,
+        sentReferrals,
+        joinedReferral,
+        referralNotice,
+        clearReferralNotice,
       }}
     >
       {children}

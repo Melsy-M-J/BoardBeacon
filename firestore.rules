@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -96,7 +100,7 @@ service cloud.firestore {
         && tx.type in ['credit', 'debit']
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
-        && tx.category in ['challenge', 'badge', 'archive_unlock']
+        && tx.category in ['challenge', 'badge', 'archive_unlock', 'referral']
         && tx.timestamp is number && tx.timestamp > 0;
     }
 
@@ -249,6 +253,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReferralCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt', 'updatedAt'])
+        && isValidReferralCode(data.code)
+        && data.code == code
+        && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralRecord(data, referredUid) {
+      return data.keys().hasAll([
+          'referredUid', 'referredName', 'referrerUid', 'code',
+          'referrerCoins', 'referredCoins', 'referrerClaimed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referredUid', 'referredName', 'referrerUid', 'code',
+          'referrerCoins', 'referredCoins', 'referrerClaimed',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.referredUid)
+        && data.referredUid == referredUid
+        && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 32
+        && isValidId(data.referrerUid)
+        && data.referrerUid != data.referredUid
+        && isValidReferralCode(data.code)
+        && data.referrerCoins is number && data.referrerCoins == 100
+        && data.referredCoins is number && data.referredCoins == 50
+        && data.referrerClaimed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedOwner(userId);
@@ -342,6 +381,60 @@ service cloud.firestore {
           'username', 'avatar', 'points', 'gamesPlayed', 'gamesWon', 'bestStreak', 'isPublic', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+    }
+
+    // Public non-PII Referral Code Lookup (get-only, no enumeration)
+    match /referralCodes/{code} {
+      allow get: if isValidReferralCode(code) && isSignedIn() && isVerified();
+      allow create: if isValidReferralCode(code)
+        && isSignedIn() && isVerified()
+        && isValidReferralCodeDoc(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidReferralCode(code)
+        && isSignedIn() && isVerified()
+        && isValidReferralCodeDoc(incoming(), code)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'updatedAt']);
+      allow delete: if isValidReferralCode(code) && isSignedIn() && isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    // One-time Referral Redemption Records
+    match /referrals/{referredUid} {
+      allow get: if isValidId(referredUid)
+        && isSignedIn() && isVerified()
+        && (isOwner(referredUid) || (resource != null && existing().referrerUid == request.auth.uid));
+      allow list: if isSignedIn() && isVerified()
+        && (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid);
+      allow create: if isValidId(referredUid)
+        && isVerifiedOwner(referredUid)
+        && isValidReferralRecord(incoming(), referredUid)
+        && incoming().referrerClaimed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().code))
+        && get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.ownerUid == incoming().referrerUid
+        && hasValidParentUser(referredUid);
+      allow update: if isValidId(referredUid)
+        && isSignedIn() && isVerified()
+        && isValidReferralRecord(incoming(), referredUid)
+        && existing().referrerUid == request.auth.uid
+        && existing().referrerClaimed == false
+        && incoming().referrerClaimed == true
+        && incoming().referredUid == existing().referredUid
+        && incoming().referredName == existing().referredName
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().code == existing().code
+        && incoming().referrerCoins == existing().referrerCoins
+        && incoming().referredCoins == existing().referredCoins
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['referrerClaimed', 'updatedAt']);
     }
   }
 }

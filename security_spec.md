@@ -22,3 +22,13 @@
 10. **Client Timestamp Forgery**: Creating `/users/userA/matches/m1` with client-supplied `createdAt != request.time` -> `PERMISSION_DENIED`.
 11. **Unbounded Array Attack**: Writing `completedChallengeIds` with > 500 elements -> `PERMISSION_DENIED`.
 12. **PII Injection on Public Leaderboard**: Writing `/leaderboard/userA` with an `email` field -> `PERMISSION_DENIED`.
+
+## 3. Referral System Invariants
+1. **No Code Enumeration**: `/referralCodes/{code}` allows `get` only for verified signed-in users (`allow list: if false`).
+2. **Owner-Bound Referral Codes**: Only the verified owner can create, update (`ownerName`, `updatedAt`), or delete their `/referralCodes/{code}` document.
+3. **One Referral Per New User**: `/referrals/{referredUid}` is keyed by the new user's UID; `allow delete` is disabled so rewards cannot be reset and re-claimed.
+4. **No Self-Referral & Code Cross-Check**: Creating `/referrals/{referredUid}` requires `exists(/referralCodes/{code})`, `get(/referralCodes/{code}).data.ownerUid == incoming().referrerUid`, and `incoming().referrerUid != request.auth.uid`.
+5. **Fixed Reward Amounts**: Rules strictly enforce `referrerCoins == 100` and `referredCoins == 50`.
+6. **Single Claim Transition**: Only the referrer (`existing().referrerUid == request.auth.uid`) may update `/referrals/{referredUid}`, and only to change `referrerClaimed` from `false` to `true` alongside `updatedAt == request.time`.
+7. **Scoped Referral Queries**: `allow list` on `/referrals` requires `resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid`.
+

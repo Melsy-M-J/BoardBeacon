@@ -4,11 +4,16 @@ import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
 import { MatchHistoryEntry } from '../types';
 import { fetchUserMatches } from '../services/firestoreService';
-import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins, Target } from 'lucide-react';
+import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins, Target, Copy, Share2, Users, Link2 } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
 import { getRankProgress } from '../services/xpService';
+import {
+  REFERRER_REWARD_COINS,
+  REFERRED_REWARD_COINS,
+  buildReferralShareUrl,
+} from '../services/referralService';
 import { PaginationControls } from './PaginationControls';
 
 function formatRecordDateTime(timestamp: number): string {
@@ -51,10 +56,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onOpenCoins,
   onOpenMatches,
 }) => {
-  const { user, firebaseUser, accountDetails, updateUsername, updateAvatar, updateTheme, signOutUser } = useContext(AuthContext);
+  const {
+    user,
+    firebaseUser,
+    accountDetails,
+    updateUsername,
+    updateAvatar,
+    updateTheme,
+    signOutUser,
+    referralCode,
+    sentReferrals,
+    joinedReferral,
+  } = useContext(AuthContext);
   const { theme, currentTheme, setTheme, availableThemes } = useContext(ThemeContext);
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(user.username);
+  const [copiedTarget, setCopiedTarget] = useState<'code' | 'link' | null>(null);
   const [achievementFilter, setAchievementFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [achievementCategory, setAchievementCategory] = useState<'all' | 'Progression' | 'Skill' | 'Mastery'>('all');
   const [matchPage, setMatchPage] = useState(1);
@@ -180,6 +197,49 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
   const activeLeastMoves = bestMovesMode === 'games' ? lobbyLeastMoves : challengeLeastMoves;
   const rankProgress = getRankProgress(user.points || 0);
+  const shareUrl = referralCode ? buildReferralShareUrl(referralCode) : '';
+  const totalReferralCoins = sentReferrals.reduce(
+    (acc, r) => acc + (r.referrerCoins || REFERRER_REWARD_COINS),
+    0
+  );
+
+  const handleCopyText = async (text: string, target: 'code' | 'link') => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedTarget(target);
+    window.setTimeout(() => {
+      setCopiedTarget((prev) => (prev === target ? null : prev));
+    }, 2200);
+  };
+
+  const handleShareInvite = async () => {
+    if (!shareUrl || !referralCode) return;
+    const shareData = {
+      title: 'Join me on BoardBeacon',
+      text: `Play classic board games on BoardBeacon! Use my invite code ${referralCode} when you sign up to get +${REFERRED_REWARD_COINS} bonus coins.`,
+      url: shareUrl,
+    };
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch {
+        // Fallback to copy link if user cancels or share unavailable
+      }
+    }
+    await handleCopyText(shareUrl, 'link');
+  };
 
   return (
     <div className="w-full flex flex-col gap-6 animate-fade-in pb-12">
@@ -340,6 +400,219 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Invite Friends & Referral Rewards */}
+      <div
+        style={{
+          backgroundColor: 'var(--theme-surface-card, #0f172a)',
+          borderColor: 'var(--theme-border-hairline, #1e293b)',
+        }}
+        className="border rounded-3xl p-6 shadow-xl flex flex-col gap-5 transition-colors"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+              <Gift className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
+                Invite Friends & Earn Coins
+              </h3>
+              <p className="text-xs text-[var(--theme-text-secondary)] mt-0.5">
+                Share your invite link. When a friend creates a verified account, you earn{' '}
+                <strong className="text-amber-400">+{REFERRER_REWARD_COINS} Coins</strong> and they get{' '}
+                <strong className="text-emerald-400">+{REFERRED_REWARD_COINS} Coins</strong>.
+              </p>
+            </div>
+          </div>
+
+          {onOpenCoins && (
+            <button
+              type="button"
+              onClick={onOpenCoins}
+              className="text-xs font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-4 self-start sm:self-auto whitespace-nowrap cursor-pointer"
+            >
+              Coin Ledger
+            </button>
+          )}
+        </div>
+
+        {/* Summary Metrics */}
+        <div
+          style={{
+            backgroundColor: 'var(--theme-bg-canvas)',
+            borderColor: 'var(--theme-border-hairline)',
+          }}
+          className="border rounded-2xl p-4 grid grid-cols-3 gap-4 divide-x divide-[var(--theme-border-hairline)]"
+        >
+          <div className="flex flex-col justify-center">
+            <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Friends Joined</span>
+            </span>
+            <span className="text-xl font-bold text-[var(--theme-text-primary)] font-mono tabular-nums mt-0.5">
+              {sentReferrals.length}
+            </span>
+          </div>
+
+          <div className="pl-4 flex flex-col justify-center">
+            <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+              <Coins className="w-3.5 h-3.5 text-yellow-400" />
+              <span>Coins Earned</span>
+            </span>
+            <span className="text-xl font-bold text-yellow-400 font-mono tabular-nums mt-0.5">
+              +{totalReferralCoins}
+            </span>
+          </div>
+
+          <div className="pl-4 flex flex-col justify-center">
+            <span className="text-[11px] font-medium text-[var(--theme-text-secondary)]">
+              Per Invite
+            </span>
+            <span className="text-sm sm:text-base font-bold font-mono tabular-nums mt-0.5 text-[var(--theme-text-primary)]">
+              <span className="text-amber-400">+{REFERRER_REWARD_COINS}</span>
+              <span className="text-[var(--theme-text-secondary)] font-normal mx-1">/</span>
+              <span className="text-emerald-400">+{REFERRED_REWARD_COINS}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Shareable Code & Invite Link */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div
+            style={{
+              backgroundColor: 'var(--theme-bg-canvas)',
+              borderColor: 'var(--theme-border-hairline)',
+            }}
+            className="md:col-span-4 border rounded-2xl p-3 flex items-center justify-between gap-2"
+          >
+            <div className="min-w-0">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-[var(--theme-text-secondary)] block">
+                Your Code
+              </span>
+              <span className="text-sm font-black font-mono tracking-widest text-[var(--theme-text-primary)] block truncate">
+                {referralCode || 'LOADING...'}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={!referralCode}
+              onClick={() => void handleCopyText(referralCode, 'code')}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+            >
+              {copiedTarget === 'code' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: 'var(--theme-bg-canvas)',
+              borderColor: 'var(--theme-border-hairline)',
+            }}
+            className="md:col-span-8 border rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-[var(--theme-text-secondary)] flex items-center gap-1">
+                <Link2 className="w-3 h-3" />
+                <span>Shareable Invite Link</span>
+              </span>
+              <span className="text-xs font-mono text-[var(--theme-text-primary)] block truncate mt-0.5">
+                {shareUrl || 'Generating invite link...'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={!shareUrl}
+                onClick={() => void handleCopyText(shareUrl, 'link')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {copiedTarget === 'link' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Link</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!shareUrl}
+                onClick={() => void handleShareInvite()}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {joinedReferral && (
+          <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>
+              You joined using invite code <strong className="font-mono">{joinedReferral.code}</strong> and earned <strong>+{joinedReferral.referredCoins} Coins</strong>.
+            </span>
+          </div>
+        )}
+
+        {/* Invited Friends History */}
+        {sentReferrals.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)]">
+              Invited Friends ({sentReferrals.length})
+            </span>
+            <ul
+              style={{ borderColor: 'var(--theme-border-hairline)' }}
+              className="border rounded-2xl divide-y divide-[var(--theme-border-hairline)] overflow-hidden"
+            >
+              {sentReferrals.slice(0, 10).map((rec) => (
+                <li
+                  key={rec.referredUid}
+                  style={{ backgroundColor: 'var(--theme-bg-canvas)' }}
+                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[var(--theme-text-primary)] block truncate">
+                      {rec.referredName}
+                    </span>
+                    <span className="text-[11px] text-[var(--theme-text-secondary)] font-mono tabular-nums">
+                      Joined {formatRecordDateTime(rec.createdAt)}
+                    </span>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="font-bold font-mono tabular-nums text-emerald-400 block">
+                      +{rec.referrerCoins} Coins
+                    </span>
+                    <span className="text-[10px] text-[var(--theme-text-secondary)]">
+                      {rec.referrerClaimed ? 'Awarded' : 'Processing'}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--theme-text-secondary)]">
+            No friends have signed up with your invite yet. Share your link above to earn your first +{REFERRER_REWARD_COINS} Coins.
+          </p>
+        )}
       </div>
 
       {/* Board Aesthetic & Game Skins Customizer */}
