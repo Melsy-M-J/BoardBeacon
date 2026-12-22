@@ -1,6 +1,12 @@
-import { initializeApp, FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, Auth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  doc,
+  getDocFromServer,
+  Firestore,
+} from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -41,9 +47,26 @@ if (!isFirebaseConfigured) {
   );
 }
 
-const app: FirebaseApp | null = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
+const app: FirebaseApp | null = isFirebaseConfigured
+  ? getApps().length > 0
+    ? getApp()
+    : initializeApp(firebaseConfig)
+  : null;
+
+function createFirestoreInstance(firebaseApp: FirebaseApp, databaseId: string): Firestore {
+  try {
+    return initializeFirestore(
+      firebaseApp,
+      { experimentalAutoDetectLongPolling: true },
+      databaseId
+    );
+  } catch {
+    return getFirestore(firebaseApp, databaseId);
+  }
+}
+
 export const db: Firestore = app
-  ? getFirestore(app, firestoreDatabaseId)
+  ? createFirestoreInstance(app, firestoreDatabaseId)
   : (null as unknown as Firestore);
 export const auth: Auth = app ? getAuth(app) : (null as unknown as Auth);
 export const googleProvider = new GoogleAuthProvider();

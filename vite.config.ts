@@ -10,9 +10,20 @@ export default defineConfig(() => {
       },
       plugins: [react()],
       resolve: {
+        dedupe: ['react', 'react-dom'],
         alias: {
           '@': path.resolve(__dirname, '.'),
-        }
-      }
+        },
+      },
+      optimizeDeps: {
+        include: [
+          'react',
+          'react-dom',
+          'react/jsx-runtime',
+          'react/jsx-dev-runtime',
+          'react-dom/client',
+          'chess.js',
+        ],
+      },
     };
 });

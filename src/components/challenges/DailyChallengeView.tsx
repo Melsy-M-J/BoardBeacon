@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { Chess } from 'chess.js';
 import { DailyChallenge, Badge as BadgeType } from '../../types/challenges';
 import { useMoveRecorder } from '../../hooks/useMoveRecorder';
@@ -96,6 +96,36 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   });
   const [sudokuErrorCells, setSudokuErrorCells] = useState<Record<string, boolean>>({});
 
+  // Memory Blitz puzzle state
+  const memoryCards: Array<{ id: number; symbol: string }> = useMemo(
+    () => (challenge.puzzleType === 'memory_blitz' ? challenge.puzzleData?.cards || [] : []),
+    [challenge.puzzleType, challenge.puzzleData?.cards]
+  );
+  const memoryMaxMoves: number = challenge.puzzleData?.maxMoves || 14;
+  const memoryPairCount: number = challenge.puzzleData?.pairCount || Math.floor(memoryCards.length / 2);
+  const [flippedIndices, setFlippedIndices] = useState<number[]>([]);
+  const [matchedIndices, setMatchedIndices] = useState<number[]>([]);
+  const [memoryMovesUsed, setMemoryMovesUsed] = useState<number>(0);
+  const [memoryLocked, setMemoryLocked] = useState<boolean>(false);
+  const memoryTimeoutRef = useRef<number | null>(null);
+
+  const dynamicMissingDigits: number[] = useMemo(() => {
+    if (challenge.puzzleType !== 'sudoku_fill') return [];
+    if (Array.isArray(challenge.puzzleData?.missingDigits) && challenge.puzzleData.missingDigits.length > 0) {
+      return [...challenge.puzzleData.missingDigits].sort((a, b) => a - b);
+    }
+    const targetCells: [number, number][] = challenge.puzzleData?.targetCells || [];
+    const sol: number[][] | undefined = challenge.puzzleData?.solutionGrid;
+    if (!sol) return [];
+    return Array.from(new Set(targetCells.map(([r, c]) => sol[r]?.[c]).filter((v): v is number => typeof v === 'number'))).sort(
+      (a, b) => a - b
+    );
+  }, [challenge.puzzleType, challenge.puzzleData?.missingDigits, challenge.puzzleData?.targetCells, challenge.puzzleData?.solutionGrid]);
+
+  const checkerRequiredCaptures: number = challenge.puzzleData?.requiredCaptures ?? 2;
+  const checkerMustCrown: boolean = challenge.puzzleData?.mustCrown ?? true;
+  const checkerStartCoord: [number, number] = challenge.puzzleData?.targetFrom ?? [4, 1];
+
   // Synchronize board and puzzle state whenever challenge or puzzleData changes
   useEffect(() => {
     setIsSuccess(false);
@@ -146,6 +176,22 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       setSelectedSudokuCell(null);
     }
     setSudokuErrorCells({});
+
+    if (memoryTimeoutRef.current !== null) {
+      window.clearTimeout(memoryTimeoutRef.current);
+      memoryTimeoutRef.current = null;
+    }
+    setFlippedIndices([]);
+    setMatchedIndices([]);
+    setMemoryMovesUsed(0);
+    setMemoryLocked(false);
+
+    return () => {
+      if (memoryTimeoutRef.current !== null) {
+        window.clearTimeout(memoryTimeoutRef.current);
+        memoryTimeoutRef.current = null;
+      }
+    };
   }, [challenge.id, challenge.puzzleData?.fen]);
 
   // Move recorder base hook
@@ -266,16 +312,21 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     playMoveSound('place');
 
     const winningIndices: number[] = challenge.puzzleData?.winningIndices || [2, 6];
+    const isWinInOne = challenge.puzzleData?.mode === 'win_in_1';
     if (winningIndices.includes(idx)) {
       const row = Math.floor(idx / 3) + 1;
       const col = (idx % 3) + 1;
       handleChallengeSuccess(
-        `R${row}C${col} [Fork]`,
-        `Placed X at R${row}C${col} creating two simultaneous winning lines!`
+        `R${row}C${col} [${isWinInOne ? 'Win' : 'Fork'}]`,
+        isWinInOne
+          ? `Placed X at R${row}C${col} to complete 3-in-a-row immediately!`
+          : `Placed X at R${row}C${col} creating two simultaneous winning lines!`
       );
     } else {
       setFeedbackMsg(
-        'That square does not create two simultaneous winning threats. Try one of the corners suggested in the hint!'
+        isWinInOne
+          ? 'That move does not complete 3-in-a-row. Click Retry and check the hint for the winning square!'
+          : 'That square does not create two simultaneous winning threats. Click Retry and check the hint!'
       );
       playLoseSound();
     }
@@ -419,12 +470,12 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       playMoveSound('capture');
 
       const followUpJumps = getCheckersTargetsForPiece(nextBoard, r, c, true);
-      if (nextCaptures >= 2 && reachedCrown) {
+      if (nextCaptures >= checkerRequiredCaptures && (!checkerMustCrown || reachedCrown)) {
         setSelectedChecker(null);
         setCheckerChainPos(null);
         handleChallengeSuccess(
-          `(${sr},${sc})→(${r},${c}) 👑`,
-          'Executed a double diagonal jump capturing 2 AI checkers and crowning a King!'
+          `(${sr},${sc})→(${r},${c})${reachedCrown ? ' 👑' : ''}`,
+          `Executed a ${checkerRequiredCaptures}-jump diagonal chain capturing ${nextCaptures} enemy checkers${reachedCrown ? ' and crowning a King' : ''}!`
         );
         return;
       }
@@ -437,7 +488,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
         setSelectedChecker(null);
         setCheckerChainPos(null);
         setFeedbackMsg(
-          'That jump stopped short of a double-capture & crown. Click Retry and start from the piece at (4, 1)!'
+          `That jump stopped short of ${checkerRequiredCaptures} captures${checkerMustCrown ? ' & crown' : ''}. Click Retry and start from (${checkerStartCoord[0]}, ${checkerStartCoord[1]})!`
         );
         playLoseSound();
       }
@@ -448,7 +499,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       setSelectedChecker(null);
       playMoveSound('place');
       setFeedbackMsg(
-        'A single step does not capture 2 AI pieces! Click Retry and start your double jump from (4, 1).'
+        `A single step does not capture ${checkerRequiredCaptures} enemy pieces! Click Retry and start your jump chain from (${checkerStartCoord[0]}, ${checkerStartCoord[1]}).`
       );
       playLoseSound();
     }
@@ -533,11 +584,70 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
     const allFilled = nextGrid.every((row) => row.every((val) => val !== null));
     const hasAnyErr = Object.keys(nextErrs).length > 0;
     if (allFilled && !hasAnyErr) {
+      const regionName = challenge.puzzleData?.regionLabel || 'Sudoku Grid';
       handleChallengeSuccess(
-        'Keystone Block Solved',
-        'Placed 7, 3, and 9 accurately with zero row, column, or block duplicates!'
+        `${regionName} Solved`,
+        `Placed ${dynamicMissingDigits.join(', ')} accurately with zero row, column, or block duplicates!`
       );
     }
+  };
+
+  // 6. Memory Blitz Card Flip Handler
+  const handleMemoryCardClick = (idx: number) => {
+    if (
+      recorder.isReviewMode ||
+      isSuccess ||
+      memoryLocked ||
+      flippedIndices.includes(idx) ||
+      matchedIndices.includes(idx)
+    ) {
+      return;
+    }
+
+    if (memoryMovesUsed >= memoryMaxMoves) {
+      setFeedbackMsg(`Out of flips! You used all ${memoryMaxMoves} moves. Click Retry to try again.`);
+      return;
+    }
+
+    const nextFlipped = [...flippedIndices, idx];
+    setFlippedIndices(nextFlipped);
+    playMoveSound('place');
+
+    if (nextFlipped.length < 2) return;
+
+    const [a, b] = nextFlipped;
+    const nextMoves = memoryMovesUsed + 1;
+    setMemoryMovesUsed(nextMoves);
+
+    if (memoryCards[a]?.symbol === memoryCards[b]?.symbol) {
+      const nextMatched = [...matchedIndices, a, b];
+      setMatchedIndices(nextMatched);
+      setFlippedIndices([]);
+      setFeedbackMsg(null);
+      playMoveSound('capture');
+
+      if (nextMatched.length === memoryCards.length) {
+        handleChallengeSuccess(
+          `${memoryPairCount}/${memoryPairCount} Pairs in ${nextMoves} flips`,
+          `Cleared all ${memoryPairCount} ${challenge.puzzleData?.themeName || ''} pairs within the ${memoryMaxMoves}-flip budget!`
+        );
+      } else if (nextMoves >= memoryMaxMoves) {
+        setFeedbackMsg(`Out of flips (${nextMoves}/${memoryMaxMoves})! Click Retry to beat the deck.`);
+        playLoseSound();
+      }
+      return;
+    }
+
+    setMemoryLocked(true);
+    memoryTimeoutRef.current = window.setTimeout(() => {
+      setFlippedIndices([]);
+      setMemoryLocked(false);
+      memoryTimeoutRef.current = null;
+      if (nextMoves >= memoryMaxMoves) {
+        setFeedbackMsg(`Out of flips (${nextMoves}/${memoryMaxMoves})! Click Retry to beat the deck.`);
+        playLoseSound();
+      }
+    }, 650);
   };
 
   useEffect(() => {
@@ -577,6 +687,15 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           : null
       );
       setSudokuErrorCells({});
+    } else if (challenge.puzzleType === 'memory_blitz') {
+      if (memoryTimeoutRef.current !== null) {
+        window.clearTimeout(memoryTimeoutRef.current);
+        memoryTimeoutRef.current = null;
+      }
+      setFlippedIndices([]);
+      setMatchedIndices([]);
+      setMemoryMovesUsed(0);
+      setMemoryLocked(false);
     }
     recorder.resetGame(challenge.puzzleData);
   };
@@ -933,8 +1052,10 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
               </div>
             </div>
 
-            <div className="text-[11px] text-slate-400 flex items-center gap-3">
-              <span>Captures: <strong className="text-emerald-400">{checkerCaptures} / 2</strong></span>
+            <div className="text-[11px] text-slate-400 flex items-center gap-3 flex-wrap justify-center">
+              <span>
+                Captures: <strong className="text-emerald-400">{checkerCaptures} / {checkerRequiredCaptures}</strong>
+              </span>
               {checkerChainPos && (
                 <span className="text-amber-300 font-semibold animate-pulse">
                   Chain jump ready — click the highlighted green square!
@@ -1003,7 +1124,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
                     ? `Selected vacant cell: Row ${selectedSudokuCell[0] + 1}, Col ${selectedSudokuCell[1] + 1}`
                     : 'Click a highlighted empty cell'}
                 </span>
-                <span className="text-amber-300 font-semibold">Missing: 3, 7, 9</span>
+                <span className="text-amber-300 font-semibold">
+                  Missing: {dynamicMissingDigits.join(', ')}
+                </span>
               </div>
               <div className="grid grid-cols-10 gap-1.5">
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
@@ -1013,7 +1136,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
                     disabled={!selectedSudokuCell || isSuccess}
                     onClick={() => handlePlaceSudokuDigit(num)}
                     className={`h-9 rounded-xl font-mono font-bold text-sm transition-all cursor-pointer disabled:opacity-40 ${
-                      [3, 7, 9].includes(num)
+                      dynamicMissingDigits.includes(num)
                         ? 'bg-cyan-500/20 hover:bg-cyan-500 hover:text-slate-950 text-cyan-200 border border-cyan-500/40'
                         : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800'
                     }`}
@@ -1035,12 +1158,71 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           </div>
         )}
 
+        {/* Case 6: Memory Blitz Daily Puzzle */}
+        {challenge.puzzleType === 'memory_blitz' && (
+          <div className="flex flex-col items-center gap-4 w-full max-w-[min(92vw,440px)]">
+            <div className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] text-xs font-mono">
+              <span className="text-[var(--theme-text-secondary)]">
+                Pairs:{' '}
+                <strong className="text-emerald-400">
+                  {matchedIndices.length / 2} / {memoryPairCount}
+                </strong>
+              </span>
+              <span className="text-[var(--theme-text-secondary)]">
+                Flips Left:{' '}
+                <strong
+                  className={
+                    memoryMaxMoves - memoryMovesUsed <= 3 ? 'text-rose-400' : 'text-amber-400'
+                  }
+                >
+                  {Math.max(0, memoryMaxMoves - memoryMovesUsed)} / {memoryMaxMoves}
+                </strong>
+              </span>
+            </div>
+
+            <div className="w-full p-3 sm:p-4 bg-[var(--theme-board-casing)] rounded-3xl border border-[var(--theme-border-hairline)] shadow-2xl">
+              <div className="grid grid-cols-4 gap-2.5 sm:gap-3">
+                {memoryCards.map((card, idx) => {
+                  const isMatched = matchedIndices.includes(idx);
+                  const isFlipped = flippedIndices.includes(idx) || isMatched;
+                  const outOfMoves = memoryMovesUsed >= memoryMaxMoves && !isSuccess;
+
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      disabled={isMatched || isSuccess || outOfMoves}
+                      onClick={() => handleMemoryCardClick(idx)}
+                      className={`aspect-square w-full rounded-2xl border-2 flex items-center justify-center text-3xl sm:text-4xl transition-all duration-200 select-none ${
+                        isMatched
+                          ? 'bg-emerald-500/20 border-emerald-400/70 scale-95 shadow-inner'
+                          : isFlipped
+                          ? 'bg-[var(--theme-surface-card)] border-[var(--theme-accent-primary)] shadow-lg scale-[1.03]'
+                          : 'bg-[var(--theme-cell-dark)] border-[var(--theme-border-hairline)] hover:border-[var(--theme-accent-primary)]/70 hover:-translate-y-0.5 cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      {isFlipped ? (
+                        <span className="animate-pop-in leading-none">{card.symbol}</span>
+                      ) : (
+                        <span className="text-lg font-black text-[var(--theme-text-secondary)] opacity-45">
+                          ?
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Other Puzzle Fallback */}
         {challenge.puzzleType !== 'chess_mate' &&
           challenge.puzzleType !== 'ttt_fork' &&
           challenge.puzzleType !== 'c4_drop' &&
           challenge.puzzleType !== 'checkers_jump' &&
-          challenge.puzzleType !== 'sudoku_fill' && (
+          challenge.puzzleType !== 'sudoku_fill' &&
+          challenge.puzzleType !== 'memory_blitz' && (
             <div className="p-6 bg-slate-900 rounded-3xl border border-slate-700 text-center max-w-md">
               <Crown className="w-12 h-12 text-amber-400 mx-auto mb-2" />
               <h3 className="text-base font-bold text-white mb-2">{challenge.title}</h3>
