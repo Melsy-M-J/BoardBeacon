@@ -141,10 +141,16 @@ function appendXpTransactions(
   return [...entries, ...(existing || [])].slice(0, 200);
 }
 
-function applyDailyLoginCheck(profile: UserProfile): {
+function applyDailyLoginCheck(
+  profile: UserProfile,
+  isNewUser = false
+): {
   updatedProfile: UserProfile;
   changed: boolean;
 } {
+  if (isNewUser) {
+    return { updatedProfile: profile, changed: false };
+  }
   const today = getTodayDateString();
   if (profile.lastLoginDate === today) {
     return { updatedProfile: profile, changed: false };
@@ -373,7 +379,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const streakCheck = normalizeBrokenDailyStreak(profile);
     const { updatedProfile, changed: loginChanged } = applyDailyLoginCheck(
-      streakCheck.updatedProfile
+      streakCheck.updatedProfile,
+      isNewUser
     );
     const achCheck = evaluateAllAchievements(updatedProfile);
     const existingIds = new Set<string>(

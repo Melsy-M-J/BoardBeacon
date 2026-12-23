@@ -142,9 +142,9 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
       }
     }
 
-    // 3. Check starting challenger bonus (+120 XP)
+    // 3. Check starting challenger bonus (if configured > 0)
     const hasWelcome = recorded.some((tx) => tx.category === 'welcome_bonus');
-    if (!hasWelcome && remaining >= STARTING_BONUS_XP) {
+    if (!hasWelcome && STARTING_BONUS_XP > 0 && remaining >= STARTING_BONUS_XP) {
       inferred.push({
         id: 'legacy_welcome_bonus',
         amount: STARTING_BONUS_XP,
@@ -590,13 +590,13 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[var(--theme-text-primary)]">
-                  Starting Challenger Bonus
+                  Fresh Account Baseline
                 </span>
-                <span className="font-mono font-bold text-cyan-400">+{STARTING_BONUS_XP} XP</span>
+                <span className="font-mono font-bold text-cyan-400">0 XP</span>
               </div>
               <p className="text-[var(--theme-text-secondary)] leading-relaxed">
-                Granted automatically when your player profile is created. Standard AI board matches
-                track Wins & Leaderboard rank, while XP grows through Daily Challenges & Logins.
+                New accounts start at 0 XP, 0 games played, 0 wins, and 0 streak. All stats and
+                XP grow as you play matches, solve Daily Challenges, and return each day.
               </p>
             </div>
           </div>

@@ -113,7 +113,7 @@ export const RANK_TIERS: RankTier[] = [
   },
 ];
 
-export const STARTING_BONUS_XP = 120;
+export const STARTING_BONUS_XP = 0;
 
 export function getRankProgress(points: number): {
   points: number;

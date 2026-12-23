@@ -382,6 +382,10 @@ export function buildDefaultUserProfile(
   email?: string,
   authProvider: 'password' | 'google' = 'password'
 ): UserProfile {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
   return {
     id: uid,
     username: sanitizeUsername(username, email),
@@ -394,7 +398,7 @@ export function buildDefaultUserProfile(
     theme: 'classic-midnight',
     aiDifficulty: 'Medium',
     seenGuideIds: [],
-    points: 120,
+    points: 0,
     coins: 0,
     dailyStreak: 0,
     bestDailyStreak: 0,
@@ -402,20 +406,12 @@ export function buildDefaultUserProfile(
     streakActivityDates: [],
     loginStreak: 0,
     bestLoginStreak: 0,
-    lastLoginDate: '',
+    lastLoginDate: todayStr,
     totalLoginDays: 0,
     completedChallengeIds: [],
     unlockedChallengeIds: [],
     coinTransactions: [],
-    xpTransactions: [
-      {
-        id: 'xp_welcome_bonus',
-        amount: 120,
-        reason: 'Starting Challenger Bonus (Profile Created)',
-        category: 'welcome_bonus',
-        timestamp: Date.now(),
-      },
-    ],
+    xpTransactions: [],
     unlockedBadges: [],
     globalStats: { ...DEFAULT_STATS },
     stats: sanitizeAllGameStats(),
