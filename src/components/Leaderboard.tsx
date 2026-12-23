@@ -73,25 +73,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
     isCurrent: true,
   };
 
-  // Merge live user row with cloud players (and benchmark rivals if few players registered yet)
+  // Merge live user row with real registered cloud players only (no fake/NPC profiles)
   const mergedMap = new Map<string, RankedRow>();
   cloudPlayers.forEach((p) => mergedMap.set(p.id, p));
   mergedMap.set(user.id, currentUserRow);
 
-  const fallbackRivals: RankedRow[] = [
-    { id: 'npc_kai', rank: 0, name: 'Grandmaster Kai', wins: 42, winRate: 88, streak: 12, avatar: '👑', points: 2400 },
-    { id: 'npc_nova', rank: 0, name: 'TacticsNova', wins: 35, winRate: 79, streak: 8, avatar: '⚡', points: 1850 },
-    { id: 'npc_bishop', rank: 0, name: 'BishopCheck', wins: 18, winRate: 64, streak: 4, avatar: '♟️', points: 920 },
-  ];
-
-  const combined = Array.from(mergedMap.values());
-  if (combined.length < 4) {
-    fallbackRivals.forEach((r) => {
-      if (!mergedMap.has(r.id)) combined.push(r);
-    });
-  }
-
-  const players = combined
+  const players = Array.from(mergedMap.values())
     .sort((a, b) => b.wins - a.wins || b.points - a.points)
     .map((p, idx) => ({ ...p, rank: idx + 1 }));
 
