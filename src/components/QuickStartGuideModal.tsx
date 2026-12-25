@@ -304,6 +304,31 @@ const GameVisualBreakdown: React.FC<{ gameId: GameId }> = ({ gameId }) => {
         </div>
       );
 
+    case 'chomp':
+      return (
+        <div className="flex flex-col items-center gap-2">
+          <div className="grid grid-cols-4 gap-1 p-2.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div className="w-7 h-7 rounded-md bg-emerald-600/80 border border-emerald-300 flex items-center justify-center text-[10px] font-bold text-white">
+              ☠
+            </div>
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md border border-dashed border-amber-400/50 bg-amber-500/15" />
+            <div className="w-7 h-7 rounded-md border border-dashed border-amber-400/50 bg-amber-500/15" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md bg-amber-800/90 border border-amber-500/40" />
+            <div className="w-7 h-7 rounded-md border border-dashed border-amber-400/50 bg-amber-500/15" />
+            <div className="w-7 h-7 rounded-md border border-dashed border-amber-400/50 bg-amber-500/15" />
+          </div>
+          <span className="text-[10px] font-mono text-amber-300 font-bold">
+            Bite Rectangle → Avoid Poison Corner (☠)
+          </span>
+        </div>
+      );
+
     default:
       return null;
   }

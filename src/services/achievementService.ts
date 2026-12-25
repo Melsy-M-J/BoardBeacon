@@ -481,14 +481,33 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     },
   },
   {
+    id: 'chomp_strategist',
+    name: 'Sweet Poison',
+    description: 'Outsmart your opponent in Chomp and force them to take the poisoned corner.',
+    icon: '🍫',
+    rarity: 'Rare',
+    category: 'Skill',
+    conditionText: 'Win 1 Chomp match',
+    targetValue: 1,
+    unit: 'win',
+    evaluate: (user) => {
+      const wins = user.stats?.chomp?.gamesWon || 0;
+      return {
+        current: Math.min(1, wins),
+        max: 1,
+        isUnlocked: wins >= 1,
+      };
+    },
+  },
+  {
     id: 'grand_conqueror',
     name: 'Grand Conqueror',
-    description: 'Achieve mastery across the entire library by winning in all 9 games.',
+    description: 'Achieve mastery across the entire library by winning in all 10 games.',
     icon: '🌍',
     rarity: 'Legendary',
     category: 'Mastery',
-    conditionText: 'Win in all 9 games',
-    targetValue: 9,
+    conditionText: 'Win in all 10 games',
+    targetValue: 10,
     unit: 'games',
     evaluate: (user) => {
       const entries = user.stats ? Object.entries(user.stats) : [];
@@ -496,9 +515,9 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
         ([gameId, s]) => gameId !== 'catan' && s && s.gamesWon > 0
       ).length;
       return {
-        current: Math.min(9, gamesWonCount),
-        max: 9,
-        isUnlocked: gamesWonCount >= 9,
+        current: Math.min(10, gamesWonCount),
+        max: 10,
+        isUnlocked: gamesWonCount >= 10,
       };
     },
   },

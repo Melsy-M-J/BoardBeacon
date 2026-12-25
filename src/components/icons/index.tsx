@@ -111,6 +111,17 @@ export const CatanIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h
   </svg>
 );
 
+export const ChompIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5h-4a2 2 0 0 0-2 2v4a2 2 0 0 0-2 2v3H5a2 2 0 0 1-2-2V5Z" fill="currentColor" fillOpacity="0.16" />
+    <line x1="9" y1="3" x2="9" y2="21" opacity="0.6" />
+    <line x1="15" y1="3" x2="15" y2="12" opacity="0.6" />
+    <line x1="3" y1="9" x2="21" y2="9" opacity="0.6" />
+    <line x1="3" y1="15" x2="13" y2="15" opacity="0.6" />
+    <rect x="4.5" y="4.5" width="3" height="3" rx="0.6" fill="currentColor" />
+  </svg>
+);
+
 export const TrophyIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />

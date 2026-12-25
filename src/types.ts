@@ -15,7 +15,8 @@ export type GameId =
   | 'ludo'
   | 'snake-and-ladder'
   | 'mahjong'
-  | 'catan';
+  | 'catan'
+  | 'chomp';
 
 export type AIDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Impossible';
 

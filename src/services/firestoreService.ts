@@ -126,15 +126,20 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   if (typeof data.lastLoginDate !== 'string' || data.lastLoginDate.length > 20) fails.push('lastLoginDate');
   const sad = data.streakActivityDates;
   if (!Array.isArray(sad) || sad.length > 365 || (sad.length > 0 && (typeof sad[0] !== 'string' || sad[0].length > 20))) fails.push('streakActivityDates');
+  const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isTimestampLike = (v: unknown): boolean =>
+    isPlainObject(v) && (typeof v.toMillis === 'function' || typeof v.seconds === 'number');
+  if (!isTimestampLike(data.updatedAt)) fails.push('updatedAt');
+  const bRaw = data.lastLoginBonus;
   if ('lastLoginBonus' in data) {
-    const b = data.lastLoginBonus as Record<string, unknown>;
+    const b = isPlainObject(bRaw) ? bRaw : null;
     const bk = b ? Object.keys(b) : [];
     const expectedBKeys = ['date', 'pointsAwarded', 'streakDay'];
     const hasExactBKeys =
-      bk.length === 3 && expectedBKeys.every((k) => k in b) && bk.every((k) => expectedBKeys.includes(k));
+      bk.length === 3 && expectedBKeys.every((k) => k in b!) && bk.every((k) => expectedBKeys.includes(k));
     if (
       !b ||
-      typeof b !== 'object' ||
       !hasExactBKeys ||
       typeof b.date !== 'string' ||
       b.date.length > 20 ||
@@ -151,7 +156,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   const cTx = data.coinTransactions as Array<Record<string, unknown>>;
   if (!Array.isArray(cTx) || cTx.length > 200) fails.push('coinTxArr');
   else if (cTx.length > 0) {
-    const c = cTx[0];
+    const c = isPlainObject(cTx[0]) ? cTx[0] : null;
     const ck = c && typeof c === 'object' ? Object.keys(c) : [];
     const expectedCKeys = ['id', 'type', 'amount', 'reason', 'category', 'timestamp'];
     const hasExactCKeys = ck.length === 6 && expectedCKeys.every((k) => k in c) && ck.every((k) => expectedCKeys.includes(k));
@@ -180,13 +185,12 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   const xTx = data.xpTransactions as Array<Record<string, unknown>>;
   if (!Array.isArray(xTx) || xTx.length > 200) fails.push('xpTxArr');
   else if (xTx.length > 0) {
-    const x = xTx[0];
-    const xk = x && typeof x === 'object' ? Object.keys(x) : [];
+    const x = isPlainObject(xTx[0]) ? xTx[0] : null;
+    const xk = x ? Object.keys(x) : [];
     const expectedXKeys = ['id', 'amount', 'reason', 'category', 'timestamp'];
-    const hasExactXKeys = xk.length === 5 && expectedXKeys.every((k) => k in x) && xk.every((k) => expectedXKeys.includes(k));
+    const hasExactXKeys = xk.length === 5 && expectedXKeys.every((k) => k in x!) && xk.every((k) => expectedXKeys.includes(k));
     if (
       !x ||
-      typeof x !== 'object' ||
       !hasExactXKeys ||
       typeof x.id !== 'string' ||
       x.id.length < 1 ||
@@ -209,7 +213,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   if (
     !Array.isArray(badges) ||
     badges.length > 100 ||
-    (badges.length > 0 && (!badges[0] || typeof badges[0].id !== 'string' || badges[0].id.length < 1 || badges[0].id.length > 64))
+    (badges.length > 0 && (!isPlainObject(badges[0]) || typeof badges[0].id !== 'string' || badges[0].id.length < 1 || badges[0].id.length > 64))
   ) {
     fails.push('unlockedBadges');
   }
@@ -227,17 +231,16 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   if (
     !Array.isArray(games) ||
     games.length > 20 ||
-    (games.length > 0 && (!games[0] || typeof games[0].id !== 'string' || games[0].id.length < 1 || games[0].id.length > 128))
+    (games.length > 0 && (!isPlainObject(games[0]) || typeof games[0].id !== 'string' || games[0].id.length < 1 || games[0].id.length > 128))
   ) {
     fails.push('recentGames');
   }
-  const stats = data.stats as Record<string, unknown>;
-  if (!stats || typeof stats !== 'object' || Object.keys(stats).length > 15) fails.push('stats');
-  const gs = data.globalStats as Record<string, unknown>;
+  const stats = data.stats;
+  if (!isPlainObject(stats) || Object.keys(stats).length > 15) fails.push('stats');
+  const gs = data.globalStats;
   const expectedGsKeys = ['gamesPlayed', 'gamesWon', 'gamesLost', 'gamesDrawn', 'winStreak', 'bestStreak'];
   if (
-    !gs ||
-    typeof gs !== 'object' ||
+    !isPlainObject(gs) ||
     Object.keys(gs).length !== 6 ||
     expectedGsKeys.some((k) => typeof gs[k] !== 'number' || !Number.isFinite(gs[k] as number) || (gs[k] as number) < 0)
   ) {
@@ -257,6 +260,7 @@ const ALL_GAME_IDS: GameId[] = [
   'snake-and-ladder',
   'mahjong',
   'catan',
+  'chomp',
 ];
 
 export const DEFAULT_STATS: UserStats = {
@@ -611,6 +615,8 @@ export async function ensureUserDocuments(
       (k) => progressData[k] === undefined
     );
 
+    const hasRuleIssues = diagnoseProgressPayloadForRules(uid, progressData).length > 0;
+
     if (hasExtraProgressKeys) {
       try {
         await deleteDoc(progressRef);
@@ -620,6 +626,7 @@ export async function ensureUserDocuments(
       }
     } else if (
       missingRequiredProgressKeys ||
+      hasRuleIssues ||
       typeof progressData.lastChallengeDate !== 'string' ||
       typeof progressData.bestDailyStreak !== 'number' ||
       !Array.isArray(progressData.streakActivityDates) ||
@@ -768,6 +775,151 @@ export function subscribeToUserProgress(
   );
 }
 
+async function ensureUserAnchor(uid: string): Promise<boolean> {
+  const anchorRef = doc(db, 'users', uid);
+  const anchorSnap = await getDoc(anchorRef);
+  if (!anchorSnap.exists()) {
+    await setDoc(anchorRef, {
+      uid,
+      role: 'player',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  }
+  const anchorData = anchorSnap.data() as Record<string, unknown>;
+  const anchorKeys = Object.keys(anchorData);
+  const anchorNeedsReplace =
+    anchorData.uid !== uid ||
+    anchorData.role !== 'player' ||
+    anchorKeys.some((k) => !['uid', 'role', 'createdAt', 'updatedAt'].includes(k));
+  if (anchorNeedsReplace) {
+    await deleteDoc(anchorRef);
+    await setDoc(anchorRef, {
+      uid,
+      role: 'player',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  }
+  return false;
+}
+
+function buildMergedProfileForPreferences(
+  uid: string,
+  patch: Partial<
+    Pick<
+      UserProfile,
+      'username' | 'avatar' | 'soundEnabled' | 'theme' | 'aiDifficulty' | 'seenGuideIds'
+    >
+  >,
+  existingData: Record<string, unknown> | null,
+  fallbackProfile?: UserProfile
+): UserProfile {
+  const base = fallbackProfile || buildDefaultUserProfile(uid, patch.username || 'Challenger');
+  if (!existingData) {
+    return {
+      ...base,
+      ...(patch.username !== undefined ? { username: sanitizeUsername(patch.username, base.email) } : {}),
+      ...(patch.avatar !== undefined ? { avatar: sanitizeAvatar(patch.avatar) } : {}),
+      ...(patch.soundEnabled !== undefined ? { soundEnabled: Boolean(patch.soundEnabled) } : {}),
+      ...(patch.theme !== undefined ? { theme: sanitizeTheme(patch.theme) } : {}),
+      ...(patch.aiDifficulty !== undefined ? { aiDifficulty: sanitizeDifficulty(patch.aiDifficulty) } : {}),
+      ...(patch.seenGuideIds !== undefined ? { seenGuideIds: patch.seenGuideIds } : {}),
+    };
+  }
+
+  const rawLastLoginBonus = existingData.lastLoginBonus;
+  const resolvedLastLoginBonus =
+    rawLastLoginBonus &&
+    typeof rawLastLoginBonus === 'object' &&
+    Boolean((rawLastLoginBonus as { date?: unknown }).date)
+      ? (rawLastLoginBonus as UserProfile['lastLoginBonus'])
+      : base.lastLoginBonus;
+
+  return {
+    id: uid,
+    username: sanitizeUsername(
+      (patch.username ?? existingData.username ?? base.username) as string | undefined,
+      base.email
+    ),
+    email: base.email || '',
+    role: 'player',
+    authProvider: base.authProvider || 'password',
+    emailVerified: true,
+    avatar: sanitizeAvatar(
+      (patch.avatar ?? existingData.avatar ?? base.avatar) as string | undefined
+    ),
+    soundEnabled:
+      patch.soundEnabled !== undefined
+        ? Boolean(patch.soundEnabled)
+        : existingData.soundEnabled !== undefined
+        ? Boolean(existingData.soundEnabled)
+        : base.soundEnabled,
+    theme: sanitizeTheme(
+      (patch.theme ?? existingData.theme ?? base.theme) as ThemeId | undefined
+    ),
+    aiDifficulty: sanitizeDifficulty(
+      (patch.aiDifficulty ?? existingData.aiDifficulty ?? base.aiDifficulty) as
+        | AIDifficulty
+        | undefined
+    ),
+    seenGuideIds:
+      patch.seenGuideIds !== undefined
+        ? patch.seenGuideIds
+        : Array.isArray(existingData.seenGuideIds)
+        ? existingData.seenGuideIds
+        : base.seenGuideIds || [],
+    points: Math.max(0, Number(existingData.points ?? base.points) || 0),
+    coins: Math.max(0, Number(existingData.coins ?? base.coins) || 0),
+    dailyStreak: Math.max(0, Number(existingData.dailyStreak ?? base.dailyStreak) || 0),
+    bestDailyStreak: Math.max(
+      0,
+      Number(existingData.bestDailyStreak ?? base.bestDailyStreak) || 0,
+      Number(existingData.dailyStreak ?? base.dailyStreak) || 0
+    ),
+    lastChallengeDate: String(
+      existingData.lastChallengeDate ?? base.lastChallengeDate ?? ''
+    ),
+    streakActivityDates: Array.isArray(existingData.streakActivityDates)
+      ? existingData.streakActivityDates.map((d: unknown) => String(d).slice(0, 20)).slice(0, 365)
+      : base.streakActivityDates || [],
+    loginStreak: Math.max(0, Number(existingData.loginStreak ?? base.loginStreak) || 0),
+    bestLoginStreak: Math.max(
+      0,
+      Number(existingData.bestLoginStreak ?? base.bestLoginStreak) || 0
+    ),
+    lastLoginDate: String(existingData.lastLoginDate ?? base.lastLoginDate ?? ''),
+    totalLoginDays: Math.max(0, Number(existingData.totalLoginDays ?? base.totalLoginDays) || 0),
+    ...(resolvedLastLoginBonus ? { lastLoginBonus: resolvedLastLoginBonus } : {}),
+    completedChallengeIds: Array.isArray(existingData.completedChallengeIds)
+      ? existingData.completedChallengeIds
+      : base.completedChallengeIds || [],
+    unlockedChallengeIds: Array.isArray(existingData.unlockedChallengeIds)
+      ? existingData.unlockedChallengeIds
+      : base.unlockedChallengeIds || [],
+    coinTransactions: Array.isArray(existingData.coinTransactions)
+      ? existingData.coinTransactions.slice(0, 200).map(sanitizeCoinTransaction)
+      : base.coinTransactions || [],
+    xpTransactions: Array.isArray(existingData.xpTransactions)
+      ? existingData.xpTransactions.slice(0, 200).map(sanitizeXpTransaction)
+      : base.xpTransactions || [],
+    unlockedBadges: Array.isArray(existingData.unlockedBadges)
+      ? (existingData.unlockedBadges as Badge[])
+      : base.unlockedBadges || [],
+    stats: sanitizeAllGameStats(
+      (existingData.stats as Partial<Record<GameId, UserStats>>) ?? base.stats
+    ),
+    globalStats: sanitizeStatsMap(
+      (existingData.globalStats as Partial<UserStats>) ?? base.globalStats
+    ),
+    recentGames: Array.isArray(existingData.recentGames)
+      ? (existingData.recentGames as UserProfile['recentGames'])
+      : base.recentGames || [],
+  };
+}
+
 export async function updateUserPreferences(
   uid: string,
   patch: Partial<
@@ -784,7 +936,7 @@ export async function updateUserPreferences(
   };
 
   if (patch.username !== undefined) {
-    cleanPatch.username = sanitizeUsername(patch.username);
+    cleanPatch.username = sanitizeUsername(patch.username, profileForLeaderboard?.email);
   }
   if (patch.avatar !== undefined) {
     cleanPatch.avatar = sanitizeAvatar(patch.avatar);
@@ -802,22 +954,104 @@ export async function updateUserPreferences(
     cleanPatch.seenGuideIds = patch.seenGuideIds.slice(0, 30).map((id) => String(id).slice(0, 64));
   }
 
-  const batch = writeBatch(db);
-  batch.update(progressRef, cleanPatch);
+  // 1. Update progress/state independently so failures report their exact path and self-heal
+  try {
+    await updateDoc(progressRef, cleanPatch);
+  } catch (error) {
+    if (isNotFoundError(error) || isPermissionDeniedError(error)) {
+      try {
+        const anchorRepaired = await ensureUserAnchor(uid);
+        let retrySucceeded = false;
+        if (anchorRepaired) {
+          try {
+            await updateDoc(progressRef, cleanPatch);
+            retrySucceeded = true;
+          } catch (retryError) {
+            if (!isNotFoundError(retryError) && !isPermissionDeniedError(retryError)) {
+              handleFirestoreError(retryError, OperationType.UPDATE, `users/${uid}/progress/state`);
+            }
+          }
+        }
 
-  if ((patch.username !== undefined || patch.avatar !== undefined) && profileForLeaderboard) {
-    const leaderboardRef = doc(db, 'leaderboard', uid);
-    batch.update(leaderboardRef, {
-      username: sanitizeUsername(patch.username ?? profileForLeaderboard.username),
-      avatar: sanitizeAvatar(patch.avatar ?? profileForLeaderboard.avatar),
-      updatedAt: serverTimestamp(),
-    });
+        if (!retrySucceeded) {
+          const existingSnap = await getDoc(progressRef);
+          const existed = existingSnap.exists();
+          const existingData = existed ? (existingSnap.data() as Record<string, unknown>) : null;
+          const existingInvalid =
+            !existingData ||
+            Object.keys(existingData).some((k) => !ALLOWED_PROGRESS_KEYS.has(k)) ||
+            REQUIRED_PROGRESS_KEYS.some((k) => existingData[k] === undefined) ||
+            diagnoseProgressPayloadForRules(uid, existingData).length > 0;
+
+          if (!existed || existingInvalid) {
+            const mergedProfile = buildMergedProfileForPreferences(
+              uid,
+              patch,
+              existingData,
+              profileForLeaderboard
+            );
+            const fullPayload = buildProgressFirestorePayload(uid, mergedProfile);
+            if (existed && existingInvalid) {
+              await deleteDoc(progressRef);
+            }
+            await setDoc(progressRef, fullPayload);
+          } else {
+            console.warn('Preference update rejected despite valid local diagnostics:', {
+              patchKeys: Object.keys(cleanPatch),
+              statsCount:
+                existingData.stats && typeof existingData.stats === 'object'
+                  ? Object.keys(existingData.stats as Record<string, unknown>).length
+                  : -1,
+              anchorRepaired,
+              existingKeys: Object.keys(existingData).sort(),
+            });
+            handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+          }
+        }
+      } catch (migrationError) {
+        const errMsg =
+          migrationError instanceof Error ? migrationError.message : String(migrationError);
+        if (errMsg.includes('"operationType"')) {
+          throw migrationError;
+        }
+        handleFirestoreError(migrationError, OperationType.UPDATE, `users/${uid}/progress/state`);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+    }
   }
 
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+  // 2. Sync leaderboard summary independently when username or avatar changes
+  if ((patch.username !== undefined || patch.avatar !== undefined) && profileForLeaderboard) {
+    const leaderboardRef = doc(db, 'leaderboard', uid);
+    const lbProfile: UserProfile = {
+      ...profileForLeaderboard,
+      ...(patch.username !== undefined
+        ? { username: sanitizeUsername(patch.username, profileForLeaderboard.email) }
+        : {}),
+      ...(patch.avatar !== undefined ? { avatar: sanitizeAvatar(patch.avatar) } : {}),
+    };
+
+    try {
+      await updateDoc(leaderboardRef, {
+        username: sanitizeUsername(lbProfile.username, lbProfile.email),
+        avatar: sanitizeAvatar(lbProfile.avatar),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      if (isNotFoundError(error) || isPermissionDeniedError(error)) {
+        try {
+          if (isPermissionDeniedError(error)) {
+            await deleteDoc(leaderboardRef);
+          }
+          await setDoc(leaderboardRef, buildLeaderboardPayload(uid, lbProfile));
+        } catch (migrationError) {
+          handleFirestoreError(migrationError, OperationType.WRITE, `leaderboard/${uid}`);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
+      }
+    }
   }
 }
 

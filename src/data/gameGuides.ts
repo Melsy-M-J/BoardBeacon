@@ -151,4 +151,18 @@ export const GAME_GUIDES: Record<GameId, GameGuide> = {
     proTip: 'Prioritize 6 and 8 tiles during setup and balance Brick + Wood for early expansion with Wheat + Ore for late-game City upgrades.',
     visualCaption: 'Settle high-probability hex intersections (6 & 8), connect coastal Ports, and race to 10 Victory Points.',
   },
+  chomp: {
+    gameId: 'chomp',
+    title: 'Chomp',
+    subtitle: 'Poisoned Chocolate Strategy Game',
+    winGoal: 'Force your opponent to eat the poisoned green square in the top-left corner (R1C1).',
+    rules: [
+      'Players take turns picking any remaining chocolate square on the bar.',
+      'Picking a square chomps (removes) that square along with every remaining square below it and to its right.',
+      'The top-left square (R1C1) is poisoned—whoever is forced to eat it loses immediately!',
+      'Choose 4×5, 4×7, or 5×8 bars and play against our optimal-strategy AI or a friend in 2P Local mode.',
+    ],
+    proTip: 'Try to leave balanced L-shapes (equal top row and left column lengths) so you can mirror your opponent’s bites and trap them on R1C1.',
+    visualCaption: 'Click any square to bite its bottom-right rectangle; leave only the poisoned green corner for your opponent!',
+  },
 };

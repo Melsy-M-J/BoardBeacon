@@ -834,7 +834,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateFirebaseProfile(firebaseUser, { displayName: clean }).catch(() => {});
-        void updateUserPreferences(firebaseUser.uid, { username: clean }, next);
+        void updateUserPreferences(firebaseUser.uid, { username: clean }, next).catch((err) =>
+          console.error('Failed to sync username preference:', err)
+        );
         if (referralCodeRef.current) {
           void syncReferralCodeOwnerName(firebaseUser.uid, referralCodeRef.current, clean);
         }
@@ -849,7 +851,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void updateUserPreferences(firebaseUser.uid, { avatar }, next);
+        void updateUserPreferences(firebaseUser.uid, { avatar }, next).catch((err) =>
+          console.error('Failed to sync avatar preference:', err)
+        );
       }
     },
     [firebaseUser]
@@ -861,7 +865,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void updateUserPreferences(firebaseUser.uid, { theme });
+        void updateUserPreferences(firebaseUser.uid, { theme }, next).catch((err) =>
+          console.error('Failed to sync theme preference:', err)
+        );
       }
     },
     [firebaseUser]
@@ -876,7 +882,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem('boardbeacon_ai_difficulty', aiDifficulty);
       } catch {}
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void updateUserPreferences(firebaseUser.uid, { aiDifficulty });
+        void updateUserPreferences(firebaseUser.uid, { aiDifficulty }, next).catch((err) =>
+          console.error('Failed to sync AI difficulty preference:', err)
+        );
       }
     },
     [firebaseUser]
@@ -891,7 +899,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userRef.current = next;
       setUser(next);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
-        void updateUserPreferences(firebaseUser.uid, { seenGuideIds: updatedGuides });
+        void updateUserPreferences(firebaseUser.uid, { seenGuideIds: updatedGuides }, next).catch(
+          (err) => console.error('Failed to sync seen guides preference:', err)
+        );
       }
     },
     [firebaseUser]
@@ -903,7 +913,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     userRef.current = next;
     setUser(next);
     if (firebaseUser?.uid && firebaseUser.emailVerified) {
-      void updateUserPreferences(firebaseUser.uid, { soundEnabled });
+      void updateUserPreferences(firebaseUser.uid, { soundEnabled }, next).catch((err) =>
+        console.error('Failed to sync sound preference:', err)
+      );
     }
   }, [firebaseUser]);
 

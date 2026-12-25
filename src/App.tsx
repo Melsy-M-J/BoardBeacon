@@ -10,6 +10,7 @@ import CheckersGame from './games/checkers/CheckersGame';
 import LudoGame from './games/ludo/LudoGame';
 import SnakesAndLaddersGame from './games/snakes-and-ladders/SnakesAndLaddersGame';
 import MahjongGame from './games/mahjong/MahjongGame';
+import ChompGame from './games/chomp/ChompGame';
 import Header from './components/Header';
 import ProfilePage from './components/ProfilePage';
 import Leaderboard from './components/Leaderboard';
@@ -36,6 +37,7 @@ import {
   SnakeAndLadderIcon,
   SudokuIcon,
   MahjongIcon,
+  ChompIcon,
 } from './components/icons';
 
 type View =
@@ -196,6 +198,15 @@ const AppContent: React.FC = () => {
         category: 'Puzzle',
         component: MahjongGame,
         icon: MahjongIcon,
+      },
+      {
+        id: 'chomp',
+        name: 'Chomp',
+        description:
+          'Classic poisoned chocolate-bar strategy! Bite rectangles from the bar and force your opponent to eat the toxic corner.',
+        category: 'Strategy',
+        component: ChompGame,
+        icon: ChompIcon,
       },
     ],
     []
