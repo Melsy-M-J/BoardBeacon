@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   Crown,
   Coins,
+  XCircle,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import Badge from '../Badge';
@@ -37,6 +38,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   const [showHint, setShowHint] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isFailed, setIsFailed] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [failedTttCell, setFailedTttCell] = useState<number | null>(null);
   const [earnedBadges, setEarnedBadges] = useState<BadgeType[]>([]);
   const [earnedPoints, setEarnedPoints] = useState<number>(0);
   const [earnedCoins, setEarnedCoins] = useState<number>(0);
@@ -129,6 +133,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   // Synchronize board and puzzle state whenever challenge or puzzleData changes
   useEffect(() => {
     setIsSuccess(false);
+    setIsFailed(false);
+    setFailureReason(null);
+    setFailedTttCell(null);
     setFeedbackMsg(null);
     setSelectedChessSquare(null);
     setLegalChessMoves([]);
@@ -210,6 +217,15 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           durationSeconds: result.durationSeconds,
           moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
         });
+      } else if (result.winner === 'ai' || result.winner === 'player2') {
+        recordMatchResult({
+          gameId: challenge.gameId,
+          gameName: `Daily: ${challenge.title}`.slice(0, 64),
+          result: 'loss',
+          turns: moves.length,
+          durationSeconds: result.durationSeconds,
+          moveHistorySummary: moves.map((m) => `${m.playerName}: ${m.notation}`),
+        });
       }
     },
   });
@@ -246,6 +262,30 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
       winner: 'player1',
       winnerName: 'You',
       reason: `Daily Challenge Solved! (${challenge.title})`,
+    });
+  };
+
+  const handleChallengeFailure = (moveNotation: string, moveDesc: string, reason: string) => {
+    if (isSuccess || isFailed || recorder.isGameOver) return;
+    setIsFailed(true);
+    setFailureReason(reason);
+    setFeedbackMsg(reason);
+    playLoseSound();
+
+    recorder.recordMove({
+      player: 'player1',
+      playerName: 'You (Challenger)',
+      playerType: 'human',
+      notation: moveNotation,
+      action: 'Wrong Move',
+      description: moveDesc,
+      boardSnapshot: { failed: true },
+    });
+
+    recorder.finishGame({
+      winner: 'ai',
+      winnerName: 'Puzzle',
+      reason,
     });
   };
 
@@ -304,7 +344,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
 
   // 2. Tic-Tac-Toe Fork Move Handler
   const handleTttCellClick = (idx: number) => {
-    if (recorder.isReviewMode || isSuccess || tttBoard[idx] !== null) return;
+    if (recorder.isReviewMode || isSuccess || isFailed || tttBoard[idx] !== null) return;
 
     const newBoard = [...tttBoard];
     newBoard[idx] = 'X';
@@ -313,9 +353,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
 
     const winningIndices: number[] = challenge.puzzleData?.winningIndices || [2, 6];
     const isWinInOne = challenge.puzzleData?.mode === 'win_in_1';
+    const row = Math.floor(idx / 3) + 1;
+    const col = (idx % 3) + 1;
     if (winningIndices.includes(idx)) {
-      const row = Math.floor(idx / 3) + 1;
-      const col = (idx % 3) + 1;
       handleChallengeSuccess(
         `R${row}C${col} [${isWinInOne ? 'Win' : 'Fork'}]`,
         isWinInOne
@@ -323,12 +363,15 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           : `Placed X at R${row}C${col} creating two simultaneous winning lines!`
       );
     } else {
-      setFeedbackMsg(
-        isWinInOne
-          ? 'That move does not complete 3-in-a-row. Click Retry and check the hint for the winning square!'
-          : 'That square does not create two simultaneous winning threats. Click Retry and check the hint!'
+      const reason = isWinInOne
+        ? `R${row}C${col} does not complete 3-in-a-row.`
+        : `R${row}C${col} does not create two simultaneous winning threats.`;
+      setFailedTttCell(idx);
+      handleChallengeFailure(
+        `R${row}C${col} [Wrong]`,
+        `Placed X at R${row}C${col}, missing the required winning move.`,
+        reason
       );
-      playLoseSound();
     }
   };
 
@@ -665,6 +708,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
 
   const handleResetPuzzle = () => {
     setIsSuccess(false);
+    setIsFailed(false);
+    setFailureReason(null);
+    setFailedTttCell(null);
     setFeedbackMsg(null);
     if (challenge.puzzleType === 'chess_mate' && challenge.puzzleData?.fen) {
       setChessInstance(new Chess(challenge.puzzleData.fen));
@@ -809,7 +855,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
           </div>
         )}
 
-        {feedbackMsg && !isSuccess && (
+        {feedbackMsg && !isSuccess && !isFailed && (
           <div className="p-3 bg-rose-950/40 border border-rose-500/40 rounded-xl text-xs text-rose-300 flex items-center justify-between gap-2 animate-shake">
             <span>{feedbackMsg}</span>
             <button
@@ -893,31 +939,46 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
         {challenge.puzzleType === 'ttt_fork' && (
           <div className="w-full max-w-[340px] sm:max-w-[380px] aspect-square flex items-center justify-center p-3 sm:p-4 bg-[var(--theme-board-casing)] rounded-3xl border border-[var(--theme-border-hairline)] shadow-2xl overflow-hidden">
             <div className="grid grid-cols-3 grid-rows-3 gap-2.5 sm:gap-3 w-full h-full aspect-square">
-              {tttBoard.map((val, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleTttCellClick(idx)}
-                  disabled={val !== null || isSuccess}
-                  className={`aspect-square w-full h-full relative rounded-2xl flex items-center justify-center select-none overflow-hidden border transition-all ${
-                    val === 'X'
-                      ? 'border-[var(--theme-accent-primary)]/50'
-                      : val === 'O'
-                      ? 'border-rose-400/50'
-                      : 'hover:border-[var(--theme-accent-primary)]/60 cursor-pointer active:scale-95'
-                  }`}
-                  style={{
-                    backgroundColor: 'var(--theme-cell-light)',
-                    borderColor: 'var(--theme-border-hairline)',
-                    color: val === 'X' ? 'var(--theme-accent-primary)' : 'var(--theme-piece-opponent)',
-                  }}
-                >
-                  {val && (
-                    <span className="absolute inset-0 flex items-center justify-center font-extrabold text-4xl sm:text-5xl leading-none pointer-events-none animate-pop-in">
-                      {val}
-                    </span>
-                  )}
-                </button>
-              ))}
+              {tttBoard.map((val, idx) => {
+                const isWrongCell = failedTttCell === idx;
+                return (
+                  <button
+                    key={idx}
+                    onClick={() => handleTttCellClick(idx)}
+                    disabled={val !== null || isSuccess || isFailed}
+                    className={`aspect-square w-full h-full relative rounded-2xl flex items-center justify-center select-none overflow-hidden border transition-all ${
+                      isWrongCell
+                        ? 'border-rose-500 ring-2 ring-rose-500/60 animate-shake'
+                        : val === 'X'
+                        ? 'border-[var(--theme-accent-primary)]/50'
+                        : val === 'O'
+                        ? 'border-rose-400/50'
+                        : isFailed || isSuccess
+                        ? 'opacity-65 cursor-not-allowed'
+                        : 'hover:border-[var(--theme-accent-primary)]/60 cursor-pointer active:scale-95'
+                    }`}
+                    style={{
+                      backgroundColor: isWrongCell
+                        ? 'rgba(244, 63, 94, 0.2)'
+                        : 'var(--theme-cell-light)',
+                      borderColor: isWrongCell
+                        ? 'rgb(244, 63, 94)'
+                        : 'var(--theme-border-hairline)',
+                      color: isWrongCell
+                        ? 'rgb(251, 113, 133)'
+                        : val === 'X'
+                        ? 'var(--theme-accent-primary)'
+                        : 'var(--theme-piece-opponent)',
+                    }}
+                  >
+                    {val && (
+                      <span className="absolute inset-0 flex items-center justify-center font-extrabold text-4xl sm:text-5xl leading-none pointer-events-none animate-pop-in">
+                        {val}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1303,6 +1364,49 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
                 className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20 transition-transform active:scale-98"
               >
                 Back to Daily Challenges Hub
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Failure Modal (Floating) with Reported Status, Retry & Go Back */}
+      {isFailed && !isSuccess && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-[var(--theme-surface-card)] border border-rose-500/40 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center flex flex-col items-center gap-4 animate-scale-in">
+            <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 flex items-center justify-center shadow-lg">
+              <XCircle className="w-9 h-9" />
+            </div>
+
+            <div>
+              <h2 className="text-2xl font-extrabold text-[var(--theme-text-primary)]">
+                Challenge Failed
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] mt-1">
+                {failureReason || 'Wrong cell selected. That attempt did not solve the puzzle.'}
+              </p>
+            </div>
+
+            <div className="w-full bg-rose-950/35 border border-rose-500/30 rounded-2xl px-4 py-3 text-xs text-rose-200 font-medium">
+              Result recorded as a failed attempt in your match history.
+            </div>
+
+            <div className="w-full flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={handleResetPuzzle}
+                className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-slate-950 font-bold text-xs shadow-lg shadow-rose-500/20 flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Retry</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex-1 py-3 px-4 rounded-xl bg-[var(--theme-bg-canvas)] hover:border-[var(--theme-accent-primary)] border border-[var(--theme-border-hairline)] text-[var(--theme-text-primary)] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Go Back</span>
               </button>
             </div>
           </div>
