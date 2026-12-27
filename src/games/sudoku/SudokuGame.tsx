@@ -118,14 +118,14 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNa
         <div
           style={{
             backgroundColor: 'var(--theme-board-casing, #091322)',
-            borderColor: 'var(--theme-board-border, #1e293b)',
+            borderColor: 'color-mix(in srgb, var(--theme-text-primary, #f8fafc) 28%, var(--theme-board-border, #1e293b))',
           }}
-          className="w-full max-w-[min(88vw,440px)] aspect-square p-2 sm:p-3 rounded-3xl border shadow-2xl flex items-center justify-center overflow-hidden transition-colors"
+          className="w-full max-w-[min(88vw,440px)] aspect-square p-2 sm:p-3 rounded-3xl border-2 shadow-2xl flex items-center justify-center overflow-hidden transition-colors"
         >
           <div
             style={{
               backgroundColor: 'var(--theme-grid-bg, #020617)',
-              borderColor: 'var(--theme-board-border, #1e293b)',
+              borderColor: 'color-mix(in srgb, var(--theme-text-primary, #f8fafc) 65%, var(--theme-accent-primary, #06b6d4) 35%)',
             }}
             className="grid grid-cols-9 grid-rows-9 gap-0 border-2 rounded-xl overflow-hidden w-full h-full aspect-square relative"
           >
@@ -135,8 +135,12 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNa
                 const isInitial = isInitialCell(r, c);
                 const isHighlight = activeHighlights.some((h) => h.row === r && h.col === c);
 
-                const borderR = (r + 1) % 3 === 0 && r !== 8 ? 'border-b-2 border-slate-600' : 'border-b border-slate-800/60';
-                const borderC = (c + 1) % 3 === 0 && c !== 8 ? 'border-r-2 border-slate-600' : 'border-r border-slate-800/60';
+                const isBoxBottom = (r + 1) % 3 === 0 && r !== 8;
+                const isBoxRight = (c + 1) % 3 === 0 && c !== 8;
+                const strongBorderColor =
+                  'color-mix(in srgb, var(--theme-text-primary, #f8fafc) 65%, var(--theme-accent-primary, #06b6d4) 35%)';
+                const innerBorderColor =
+                  'color-mix(in srgb, var(--theme-text-primary, #f8fafc) 28%, transparent)';
 
                 return (
                   <div
@@ -151,9 +155,15 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ onBackToLobby, gameNa
                       color: isInitial
                         ? 'var(--theme-text-primary)'
                         : 'var(--theme-accent-hover)',
+                      borderBottomWidth: r === 8 ? 0 : isBoxBottom ? '2.5px' : '1px',
+                      borderBottomStyle: 'solid',
+                      borderBottomColor: isBoxBottom ? strongBorderColor : innerBorderColor,
+                      borderRightWidth: c === 8 ? 0 : isBoxRight ? '2.5px' : '1px',
+                      borderRightStyle: 'solid',
+                      borderRightColor: isBoxRight ? strongBorderColor : innerBorderColor,
                     }}
-                    className={`aspect-square w-full h-full relative flex items-center justify-center font-mono font-bold text-xs sm:text-base select-none overflow-hidden transition-colors ${borderR} ${borderC} ${
-                      isSelected ? 'ring-2 ring-[var(--theme-accent-primary)] z-10' : ''
+                    className={`aspect-square w-full h-full relative flex items-center justify-center font-mono font-bold text-xs sm:text-base select-none overflow-hidden transition-colors ${
+                      isSelected ? 'ring-2 ring-inset ring-[var(--theme-accent-primary)] z-10' : ''
                     } ${
                       !isInitial && !recorder.isReviewMode
                         ? 'cursor-pointer hover:brightness-125'
