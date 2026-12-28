@@ -183,27 +183,6 @@ service cloud.firestore {
         && isValidUserProgress(data, userId);
     }
 
-    function isValidProgressUpdateAction(changedKeys) {
-      return
-        // Action 2: Record match, daily challenge, coins, coinTransactions, xpTransactions, streak dates, archive unlock, login streak, or achievement progress
-        changedKeys.hasOnly([
-          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
-        ]) ||
-        // Action 1: Customize profile & preferences
-        changedKeys.hasOnly(['username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds', 'updatedAt']) ||
-        // Action 3: Full account progress reset
-        changedKeys.hasOnly([
-          'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
-          'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
-          'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
-          'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames',
-          'theme', 'soundEnabled', 'aiDifficulty', 'updatedAt'
-        ]);
-    }
-
     function isValidMatchRecord(data, userId, matchId) {
       return data.keys().hasAll([
           'id', 'uid', 'gameId', 'gameName', 'result', 'turns',
@@ -346,7 +325,13 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId)
-          && isValidProgressUpdateAction(incoming().diff(existing()).affectedKeys());
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'username', 'avatar', 'soundEnabled', 'theme', 'aiDifficulty', 'seenGuideIds',
+            'points', 'coins', 'dailyStreak', 'bestDailyStreak', 'lastChallengeDate', 'streakActivityDates',
+            'loginStreak', 'bestLoginStreak', 'lastLoginDate', 'totalLoginDays', 'lastLoginBonus',
+            'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
+            'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && docId == 'state' && isVerifiedOwner(userId);
       }
 

@@ -1,6 +1,7 @@
 import {
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
@@ -28,7 +29,7 @@ import {
   UserStats,
   XpTransaction,
 } from '../types';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 
 const VALID_THEMES: ThemeId[] = [
   'classic-midnight',
@@ -777,7 +778,12 @@ export function subscribeToUserProgress(
 
 async function ensureUserAnchor(uid: string): Promise<boolean> {
   const anchorRef = doc(db, 'users', uid);
-  const anchorSnap = await getDoc(anchorRef);
+  let anchorSnap;
+  try {
+    anchorSnap = await getDocFromServer(anchorRef);
+  } catch {
+    anchorSnap = await getDoc(anchorRef);
+  }
   if (!anchorSnap.exists()) {
     await setDoc(anchorRef, {
       uid,
@@ -974,38 +980,192 @@ export async function updateUserPreferences(
         }
 
         if (!retrySucceeded) {
-          const existingSnap = await getDoc(progressRef);
+          let existingSnap;
+          try {
+            existingSnap = await getDocFromServer(progressRef);
+          } catch {
+            existingSnap = await getDoc(progressRef);
+          }
           const existed = existingSnap.exists();
           const existingData = existed ? (existingSnap.data() as Record<string, unknown>) : null;
+          const diagFails = existingData ? diagnoseProgressPayloadForRules(uid, existingData) : ['missingDoc'];
           const existingInvalid =
             !existingData ||
             Object.keys(existingData).some((k) => !ALLOWED_PROGRESS_KEYS.has(k)) ||
             REQUIRED_PROGRESS_KEYS.some((k) => existingData[k] === undefined) ||
-            diagnoseProgressPayloadForRules(uid, existingData).length > 0;
+            diagFails.length > 0;
+
+          const mergedProfile = buildMergedProfileForPreferences(
+            uid,
+            patch,
+            existingData,
+            profileForLeaderboard
+          );
+          const fullPayload = buildProgressFirestorePayload(uid, mergedProfile);
 
           if (!existed || existingInvalid) {
-            const mergedProfile = buildMergedProfileForPreferences(
-              uid,
-              patch,
-              existingData,
-              profileForLeaderboard
-            );
-            const fullPayload = buildProgressFirestorePayload(uid, mergedProfile);
             if (existed && existingInvalid) {
               await deleteDoc(progressRef);
             }
             await setDoc(progressRef, fullPayload);
           } else {
-            console.warn('Preference update rejected despite valid local diagnostics:', {
-              patchKeys: Object.keys(cleanPatch),
-              statsCount:
-                existingData.stats && typeof existingData.stats === 'object'
-                  ? Object.keys(existingData.stats as Record<string, unknown>).length
-                  : -1,
-              anchorRepaired,
-              existingKeys: Object.keys(existingData).sort(),
-            });
-            handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+            let setDocErrorMsg: string | null = null;
+            try {
+              await setDoc(progressRef, fullPayload);
+            } catch (setDocErr) {
+              setDocErrorMsg =
+                setDocErr instanceof Error ? setDocErr.message : String(setDocErr);
+            }
+
+            if (setDocErrorMsg !== null) {
+              let updatedAtOnlyErr: string | null = null;
+              try {
+                await updateDoc(progressRef, { updatedAt: serverTimestamp() });
+                updatedAtOnlyErr = 'OK';
+              } catch (uErr) {
+                updatedAtOnlyErr = `${(uErr as { code?: string })?.code || ''}:${
+                  uErr instanceof Error ? uErr.message : String(uErr)
+                }`;
+              }
+
+              let anchorFromServer: Record<string, unknown> = {};
+              try {
+                const aSnap = await getDocFromServer(doc(db, 'users', uid));
+                const aData = aSnap.exists() ? (aSnap.data() as Record<string, unknown>) : null;
+                anchorFromServer = {
+                  exists: aSnap.exists(),
+                  keys: aData ? Object.keys(aData).sort() : [],
+                  uidMatch: aData ? aData.uid === uid : false,
+                  role: aData?.role ?? null,
+                };
+              } catch (aErr) {
+                anchorFromServer = {
+                  err: aErr instanceof Error ? aErr.message : String(aErr),
+                };
+              }
+
+              let tokenClaims: Record<string, unknown> = {};
+              try {
+                const tr = await auth?.currentUser?.getIdTokenResult();
+                tokenClaims = {
+                  claimEmailVerified: tr?.claims?.email_verified ?? null,
+                  claimUid: tr?.claims?.user_id ?? tr?.claims?.sub ?? null,
+                  uidMatchesAuth: tr?.claims?.user_id === uid || tr?.claims?.sub === uid,
+                  signInProvider: tr?.signInProvider ?? null,
+                };
+              } catch (tErr) {
+                tokenClaims = { err: tErr instanceof Error ? tErr.message : String(tErr) };
+              }
+
+              const fullPayloadDiagFails = diagnoseProgressPayloadForRules(uid, {
+                ...fullPayload,
+                updatedAt: { seconds: 1 },
+              });
+
+              const coin0 =
+                Array.isArray(existingData.coinTransactions) &&
+                existingData.coinTransactions.length > 0 &&
+                typeof existingData.coinTransactions[0] === 'object' &&
+                existingData.coinTransactions[0] !== null
+                  ? (existingData.coinTransactions[0] as Record<string, unknown>)
+                  : null;
+              const xp0 =
+                Array.isArray(existingData.xpTransactions) &&
+                existingData.xpTransactions.length > 0 &&
+                typeof existingData.xpTransactions[0] === 'object' &&
+                existingData.xpTransactions[0] !== null
+                  ? (existingData.xpTransactions[0] as Record<string, unknown>)
+                  : null;
+              const rg0 =
+                Array.isArray(existingData.recentGames) &&
+                existingData.recentGames.length > 0 &&
+                typeof existingData.recentGames[0] === 'object' &&
+                existingData.recentGames[0] !== null
+                  ? (existingData.recentGames[0] as Record<string, unknown>)
+                  : null;
+              const b0 =
+                Array.isArray(existingData.unlockedBadges) &&
+                existingData.unlockedBadges.length > 0 &&
+                typeof existingData.unlockedBadges[0] === 'object' &&
+                existingData.unlockedBadges[0] !== null
+                  ? (existingData.unlockedBadges[0] as Record<string, unknown>)
+                  : null;
+              const diag = {
+                rawUpdateCode: (error as { code?: string })?.code ?? null,
+                rawSetDocCode:
+                  setDocErrorMsg !== null ? 'see_msg' : null,
+                updatedAtOnlyErr,
+                anchorRepaired,
+                anchorFromServer,
+                tokenClaims,
+                diagFails,
+                fullPayloadDiagFails,
+                setDocErrorMsg,
+                patchKeys: Object.keys(cleanPatch),
+                patchValues: {
+                  aiDifficulty: cleanPatch.aiDifficulty,
+                  theme: cleanPatch.theme,
+                  soundEnabled: cleanPatch.soundEnabled,
+                },
+                uidMatch: existingData.uid === uid,
+                existingTheme: existingData.theme,
+                existingDiff: existingData.aiDifficulty,
+                usernameLen: typeof existingData.username === 'string' ? existingData.username.length : -1,
+                avatarLen: typeof existingData.avatar === 'string' ? existingData.avatar.length : -1,
+                statsKeys:
+                  existingData.stats && typeof existingData.stats === 'object'
+                    ? Object.keys(existingData.stats as Record<string, unknown>).sort()
+                    : [],
+                globalStats: existingData.globalStats,
+                lastLoginBonus: existingData.lastLoginBonus ?? null,
+                coinTx0: coin0
+                  ? {
+                      keys: Object.keys(coin0).sort(),
+                      idLen: typeof coin0.id === 'string' ? coin0.id.length : -1,
+                      type: coin0.type,
+                      category: coin0.category,
+                      amount: coin0.amount,
+                      ts: coin0.timestamp,
+                      reasonLen: typeof coin0.reason === 'string' ? coin0.reason.length : -1,
+                    }
+                  : null,
+                xpTx0: xp0
+                  ? {
+                      keys: Object.keys(xp0).sort(),
+                      idLen: typeof xp0.id === 'string' ? xp0.id.length : -1,
+                      category: xp0.category,
+                      amount: xp0.amount,
+                      ts: xp0.timestamp,
+                      reasonLen: typeof xp0.reason === 'string' ? xp0.reason.length : -1,
+                    }
+                  : null,
+                rg0: rg0
+                  ? {
+                      idType: typeof rg0.id,
+                      idLen: typeof rg0.id === 'string' ? rg0.id.length : -1,
+                    }
+                  : null,
+                b0: b0
+                  ? {
+                      idType: typeof b0.id,
+                      idLen: typeof b0.id === 'string' ? b0.id.length : -1,
+                    }
+                  : null,
+                listCounts: {
+                  sad: Array.isArray(existingData.streakActivityDates) ? existingData.streakActivityDates.length : -1,
+                  comp: Array.isArray(existingData.completedChallengeIds) ? existingData.completedChallengeIds.length : -1,
+                  unl: Array.isArray(existingData.unlockedChallengeIds) ? existingData.unlockedChallengeIds.length : -1,
+                  seen: Array.isArray(existingData.seenGuideIds) ? existingData.seenGuideIds.length : -1,
+                  cTx: Array.isArray(existingData.coinTransactions) ? existingData.coinTransactions.length : -1,
+                  xTx: Array.isArray(existingData.xpTransactions) ? existingData.xpTransactions.length : -1,
+                  badges: Array.isArray(existingData.unlockedBadges) ? existingData.unlockedBadges.length : -1,
+                  rg: Array.isArray(existingData.recentGames) ? existingData.recentGames.length : -1,
+                },
+                existingKeys: Object.keys(existingData).sort(),
+              };
+              console.error('Preference update rule diagnostics:', JSON.stringify(diag));
+              handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/progress/state`);
+            }
           }
         }
       } catch (migrationError) {
