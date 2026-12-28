@@ -336,6 +336,7 @@ const AppContent: React.FC = () => {
             games={GAMES}
             onSelectGame={handleSelectGame}
             onOpenChallenges={() => setCurrentView('challenges')}
+            onSelectChallenge={handleSelectChallenge}
             onOpenMatches={() => setCurrentView('matches')}
             aiDifficulty={aiDifficulty}
             onSetAiDifficulty={handleSetAiDifficulty}

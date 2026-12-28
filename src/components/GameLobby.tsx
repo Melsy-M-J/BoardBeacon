@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useContext } from 'react';
-import { Game, GameId, AIDifficulty } from '../types';
+import { Game, GameId, AIDifficulty, DailyChallenge } from '../types';
 import GameCard from './GameCard';
 import { AuthContext } from '../contexts/AuthContext';
 import { getTodayChallenge } from '../services/challengeService';
@@ -24,6 +24,7 @@ interface GameLobbyProps {
   games: Game[];
   onSelectGame: (gameId: GameId) => void;
   onOpenChallenges?: () => void;
+  onSelectChallenge?: (challenge: DailyChallenge) => void;
   onOpenMatches?: () => void;
   aiDifficulty?: AIDifficulty;
   onSetAiDifficulty?: (d: AIDifficulty) => void;
@@ -33,6 +34,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
   games,
   onSelectGame,
   onOpenChallenges,
+  onSelectChallenge,
   onOpenMatches,
   aiDifficulty = 'Medium',
   onSetAiDifficulty,
@@ -66,6 +68,14 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
 
   const todayChallenge = getTodayChallenge();
   const isTodaySolved = user.completedChallengeIds?.includes(todayChallenge.id);
+
+  const handleDailyChallengeClick = () => {
+    if (!isTodaySolved && onSelectChallenge) {
+      onSelectChallenge(todayChallenge);
+    } else if (onOpenChallenges) {
+      onOpenChallenges();
+    }
+  };
 
   const categories = ['All', 'Strategy', 'Classic', 'Puzzle'];
 
@@ -146,7 +156,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
       {/* Daily Challenge Highlight Banner */}
       {onOpenChallenges && (
         <div
-          onClick={onOpenChallenges}
+          onClick={handleDailyChallengeClick}
           className="relative overflow-hidden rounded-3xl bg-[var(--theme-surface-card)] border border-[var(--theme-border-hairline)] p-4 sm:p-5 shadow-xl hover:border-amber-400/80 transition-all cursor-pointer group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
         >
           <div className="flex items-center gap-3.5">
@@ -186,7 +196,7 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                onOpenChallenges();
+                handleDailyChallengeClick();
               }}
               className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition-transform active:scale-95 cursor-pointer ${
                 isTodaySolved

@@ -103,6 +103,16 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
   }, [allMatches]);
 
   const summary = useMemo(() => {
+    const gStats = user.globalStats;
+    const gPlayed = gStats?.gamesPlayed || 0;
+    if (gPlayed > 0) {
+      const wins = gStats.gamesWon || 0;
+      const losses = gStats.gamesLost || 0;
+      const draws = gStats.gamesDrawn || 0;
+      const winRate = Math.round((wins / gPlayed) * 100);
+      return { total: gPlayed, wins, losses, draws, winRate };
+    }
+
     let wins = 0;
     let losses = 0;
     let draws = 0;
@@ -114,7 +124,7 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
     const total = allMatches.length;
     const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
     return { total, wins, losses, draws, winRate };
-  }, [allMatches]);
+  }, [user.globalStats, allMatches]);
 
   const displayedMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -200,11 +210,16 @@ export const MatchHistoryPage: React.FC<MatchHistoryPageProps> = ({
       >
         <div className="flex flex-col justify-center">
           <span className="text-xs font-medium text-[var(--theme-text-secondary)]">
-            Matches Listed
+            Total Matches
           </span>
           <span className="text-2xl font-bold text-[var(--theme-text-primary)] font-mono tabular-nums mt-0.5">
             {summary.total}
           </span>
+          {summary.total > allMatches.length && (
+            <span className="text-[10px] text-[var(--theme-text-secondary)] font-mono mt-0.5">
+              {allMatches.length} in archive
+            </span>
+          )}
         </div>
 
         <div className="sm:pl-5 flex flex-col justify-center">
