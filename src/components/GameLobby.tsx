@@ -215,55 +215,6 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
         </div>
       )}
 
-      {/* Daily Tournaments Quick Entry */}
-      {onOpenTournaments && (
-        <div
-          onClick={onOpenTournaments}
-          style={{
-            backgroundColor: 'var(--theme-surface-card)',
-            borderColor: 'var(--theme-border-hairline)',
-          }}
-          className="rounded-2xl border p-4 sm:p-5 hover:border-[var(--theme-accent-primary)]/70 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[var(--theme-accent-primary)]/15 border border-[var(--theme-accent-primary)]/30 text-[var(--theme-accent-primary)] flex items-center justify-center shrink-0">
-              <Trophy className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs text-[var(--theme-text-secondary)]">
-                Daily Tournaments · 3 active brackets · AI &amp; Community
-              </div>
-              <h3 className="text-base font-bold text-[var(--theme-text-primary)] truncate">
-                {featuredTournament.title} ({featuredTournament.gameName})
-              </h3>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 justify-between sm:justify-end shrink-0">
-            <div className="text-right">
-              <span className="text-[11px] text-[var(--theme-text-secondary)] block">Top Prize</span>
-              <span className="text-xs font-bold font-mono tabular-nums text-yellow-400">
-                +{featuredTournament.championBonusCoins} coins · Badges
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenTournaments();
-              }}
-              style={{
-                backgroundColor: 'var(--theme-accent-primary)',
-                color: '#020617',
-              }}
-              className="px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-            >
-              <span>Enter Hub</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* AI Difficulty Level Selector Section */}
       <div
         ref={dropdownRef}
@@ -458,6 +409,55 @@ export const GameLobby: React.FC<GameLobbyProps> = ({
       {filteredGames.length === 0 && (
         <div className="text-center py-12 text-slate-500 text-sm">
           No games found matching "{searchQuery}".
+        </div>
+      )}
+
+      {/* Daily Tournaments Quick Entry */}
+      {onOpenTournaments && (
+        <div
+          onClick={onOpenTournaments}
+          style={{
+            backgroundColor: 'var(--theme-surface-card)',
+            borderColor: 'var(--theme-border-hairline)',
+          }}
+          className="rounded-2xl border p-4 sm:p-5 hover:border-[var(--theme-accent-primary)]/70 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[var(--theme-accent-primary)]/15 border border-[var(--theme-accent-primary)]/30 text-[var(--theme-accent-primary)] flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs text-[var(--theme-text-secondary)]">
+                Daily Tournaments · 3 active brackets · AI &amp; Community
+              </div>
+              <h3 className="text-base font-bold text-[var(--theme-text-primary)] truncate">
+                {featuredTournament.title} ({featuredTournament.gameName})
+              </h3>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 justify-between sm:justify-end shrink-0">
+            <div className="text-right">
+              <span className="text-[11px] text-[var(--theme-text-secondary)] block">Top Prize</span>
+              <span className="text-xs font-bold font-mono tabular-nums text-yellow-400">
+                +{featuredTournament.championBonusCoins} coins · Badges
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenTournaments();
+              }}
+              style={{
+                backgroundColor: 'var(--theme-accent-primary)',
+                color: '#020617',
+              }}
+              className="px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              <span>Enter Hub</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

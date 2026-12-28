@@ -108,7 +108,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
           <span className="col-span-5">Player</span>
           <span className="col-span-2 text-center">Wins</span>
           <span className="col-span-2 text-center">Win Rate</span>
-          <span className="col-span-2 text-right">Streak</span>
+          <span className="col-span-2 text-right" title="Best match win streak">Best Streak</span>
         </div>
 
         {loading ? (
@@ -168,7 +168,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
                   {p.winRate}%
                 </div>
 
-                <div className="col-span-2 text-right font-mono text-amber-400 flex items-center justify-end gap-1">
+                <div
+                  className="col-span-2 text-right font-mono text-amber-400 flex items-center justify-end gap-1"
+                  title={`Best match win streak: ${p.streak}`}
+                >
                   <Flame className="w-3.5 h-3.5" />
                   <span>{p.streak}</span>
                 </div>

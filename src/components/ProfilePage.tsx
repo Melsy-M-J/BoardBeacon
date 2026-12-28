@@ -4,9 +4,10 @@ import { ThemeContext } from '../contexts/ThemeContext';
 import { ThemeId } from '../types/theme';
 import { MatchHistoryEntry } from '../types';
 import { fetchUserMatches } from '../services/firestoreService';
-import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins, Target, Copy, Share2, Users, Link2 } from 'lucide-react';
+import { ArrowLeft, Trophy, Award, Flame, Trash2, Edit2, Check, Sparkles, Palette, CheckCircle2, Calendar, Gift, ShieldCheck, LogOut, Mail, Coins, Target, Copy, Share2, Users, Link2, Swords } from 'lucide-react';
 import Badge from './Badge';
 import { ALL_BADGES } from '../services/challengeService';
+import { TOURNAMENT_BADGE_IDS } from '../services/tournamentService';
 import { evaluateAllAchievements, LOGIN_STREAK_BONUSES, getLoginBonusForStreak } from '../services/achievementService';
 import { getRankProgress } from '../services/xpService';
 import {
@@ -109,7 +110,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     if (achievementFilter === 'locked') return !ev.isUnlocked;
     return true;
   });
-  const challengeBadgesUnlockedCount = ALL_BADGES.filter((b) =>
+  const tournamentBadgeIdSet = new Set<string>(TOURNAMENT_BADGE_IDS);
+  const tournamentBadges = ALL_BADGES.filter((b) => tournamentBadgeIdSet.has(b.id));
+  const dailyChallengeBadges = ALL_BADGES.filter((b) => !tournamentBadgeIdSet.has(b.id));
+  const tournamentBadgesUnlockedCount = tournamentBadges.filter((b) =>
+    user.unlockedBadges?.some((u) => u.id === b.id)
+  ).length;
+  const challengeBadgesUnlockedCount = dailyChallengeBadges.filter((b) =>
     user.unlockedBadges?.some((u) => u.id === b.id)
   ).length;
 
@@ -354,49 +361,62 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </p>
 
           {/* Quick Stat Badges */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2">
-            <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2">
+            <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">XP Points</span>
-              <span className="text-lg font-bold text-amber-400 font-mono">
+              <span className="text-lg font-bold text-amber-400 font-mono tabular-nums">
                 {user.points || 0}
               </span>
             </div>
             <button
               type="button"
               onClick={onOpenCoins}
-              className="bg-slate-950/70 hover:bg-slate-900 p-3 rounded-xl border border-yellow-500/25 hover:border-yellow-400/60 text-center transition-colors cursor-pointer group"
+              className="bg-slate-950/70 hover:bg-slate-900 p-2.5 rounded-xl border border-yellow-500/25 hover:border-yellow-400/60 text-center transition-colors cursor-pointer group"
               title="View coin additions and deductions"
             >
               <span className="text-[10px] uppercase font-bold text-slate-500 group-hover:text-yellow-300 block transition-colors">
                 Coins
               </span>
-              <span className="text-lg font-bold text-yellow-400 font-mono flex items-center justify-center gap-1">
+              <span className="text-lg font-bold text-yellow-400 font-mono tabular-nums flex items-center justify-center gap-1">
                 <Coins className="w-4 h-4" />
                 {user.coins ?? 0}
               </span>
             </button>
-            <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
+            <div
+              className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800 text-center"
+              title="Best match win streak (matches Leaderboard)"
+            >
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Best Streak</span>
+              <span className="text-lg font-bold text-amber-400 font-mono tabular-nums flex items-center justify-center gap-1">
+                <Flame className="w-4 h-4" />
+                {user.globalStats.bestStreak ?? 0}
+              </span>
+            </div>
+            <div
+              className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800 text-center"
+              title="Consecutive days solving the Daily Challenge"
+            >
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Daily Streak</span>
-              <span className="text-lg font-bold text-orange-400 font-mono flex items-center justify-center gap-1">
+              <span className="text-lg font-bold text-orange-400 font-mono tabular-nums flex items-center justify-center gap-1">
                 <Flame className="w-4 h-4 fill-current" />
                 {user.dailyStreak ?? 0}d
               </span>
             </div>
-            <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
+            <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Matches</span>
-              <span className="text-lg font-bold text-white font-mono">
+              <span className="text-lg font-bold text-white font-mono tabular-nums">
                 {user.globalStats.gamesPlayed}
               </span>
             </div>
-            <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-center">
+            <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800 text-center">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Victories</span>
-              <span className="text-lg font-bold text-emerald-400 font-mono">
+              <span className="text-lg font-bold text-emerald-400 font-mono tabular-nums">
                 {user.globalStats.gamesWon}
               </span>
             </div>
-            <div className="bg-black/30 p-3 rounded-xl border border-white/10 text-center">
+            <div className="bg-black/30 p-2.5 rounded-xl border border-white/10 text-center col-span-2 sm:col-span-1">
               <span className="text-[10px] uppercase font-bold opacity-60 block">Win Rate</span>
-              <span className="text-lg font-bold text-[var(--theme-accent-hover)] font-mono">{winRate}%</span>
+              <span className="text-lg font-bold text-[var(--theme-accent-hover)] font-mono tabular-nums">{winRate}%</span>
             </div>
           </div>
         </div>
@@ -942,7 +962,38 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         )}
       </div>
 
-      {/* Badges Collection Showcase */}
+      {/* Tournament Badges Showcase */}
+      <div
+        style={{
+          backgroundColor: 'var(--theme-surface-card, #0f172a)',
+          borderColor: 'var(--theme-border-hairline, #1e293b)',
+        }}
+        className="border rounded-3xl p-6 shadow-xl flex flex-col gap-4 transition-colors"
+      >
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
+            <Swords className="w-4 h-4 text-[var(--theme-accent-hover)]" />
+            <span>Tournament Badges ({tournamentBadgesUnlockedCount} / {tournamentBadges.length})</span>
+          </h3>
+          <span className="text-xs opacity-70">Earned in Daily Tournament brackets · +20 Coins each</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          {tournamentBadges.map((b) => {
+            const unlockedInstance = user.unlockedBadges?.find((x) => x.id === b.id);
+            return (
+              <Badge
+                key={b.id}
+                badge={unlockedInstance || b}
+                isUnlocked={Boolean(unlockedInstance)}
+                size="md"
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Daily Challenge Badges Collection Showcase */}
       <div
         style={{
           backgroundColor: 'var(--theme-surface-card, #0f172a)',
@@ -953,13 +1004,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
-            <span>Daily Challenge Badges ({challengeBadgesUnlockedCount} / {ALL_BADGES.length})</span>
+            <span>Daily Challenge Badges ({challengeBadgesUnlockedCount} / {dailyChallengeBadges.length})</span>
           </h3>
           <span className="text-xs opacity-70">Each newly unlocked badge awards +20 Coins</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-          {ALL_BADGES.map((b) => {
+          {dailyChallengeBadges.map((b) => {
             const unlockedInstance = user.unlockedBadges?.find((x) => x.id === b.id);
             return (
               <Badge
