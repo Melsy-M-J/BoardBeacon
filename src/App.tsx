@@ -20,6 +20,7 @@ import StreakCalendarPage from './components/StreakCalendarPage';
 import XpHistoryPage from './components/XpHistoryPage';
 import ChallengesHub from './components/challenges/ChallengesHub';
 import DailyChallengeView from './components/challenges/DailyChallengeView';
+import TournamentsHub from './components/tournaments/TournamentsHub';
 import AuthModal from './components/auth/AuthModal';
 import AuthPage from './components/auth/AuthPage';
 import ConfirmationModal from './components/ConfirmationModal';
@@ -43,6 +44,7 @@ import {
 type View =
   | 'lobby'
   | 'challenges'
+  | 'tournaments'
   | 'profile'
   | 'leaderboard'
   | 'coins'
@@ -59,6 +61,9 @@ const AppContent: React.FC = () => {
     updateAiDifficulty,
     referralNotice,
     clearReferralNotice,
+    activeTournamentMatch,
+    clearActiveTournamentMatch,
+    lastTournamentOutcome,
   } = useContext(AuthContext);
 
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
@@ -261,6 +266,19 @@ const AppContent: React.FC = () => {
     setCurrentView('lobby');
   };
 
+  const handleLaunchTournamentMatch = (gameId: GameId) => {
+    setSelectedChallenge(null);
+    setCurrentView('tournaments');
+    setSelectedGameId(gameId);
+  };
+
+  const handleReturnToTournaments = () => {
+    clearActiveTournamentMatch();
+    setSelectedGameId(null);
+    setSelectedChallenge(null);
+    setCurrentView('tournaments');
+  };
+
   const renderContent = () => {
     if (selectedChallenge) {
       return (
@@ -272,11 +290,80 @@ const AppContent: React.FC = () => {
     }
 
     if (selectedGame) {
-      return React.createElement(selectedGame.component, {
-        onBackToLobby: handleBackToLobby,
-        gameName: selectedGame.name,
-        difficulty: aiDifficulty,
-      });
+      const isActiveTourGame =
+        activeTournamentMatch && activeTournamentMatch.tournament.gameId === selectedGame.id;
+      const isOutcomeForCurrentGame = Boolean(lastTournamentOutcome && currentView === 'tournaments');
+
+      return (
+        <div className="flex flex-col gap-4">
+          {isActiveTourGame && (
+            <div
+              style={{
+                backgroundColor: 'var(--theme-surface-card)',
+                borderColor: 'var(--theme-accent-primary)',
+              }}
+              className="rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div className="text-[var(--theme-text-primary)]">
+                <span className="font-bold">{activeTournamentMatch.tournament.title}</span>
+                <span className="text-[var(--theme-text-secondary)]">
+                  {' '}· {activeTournamentMatch.roundLabel} vs {activeTournamentMatch.opponent.name} ({activeTournamentMatch.difficulty})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleReturnToTournaments}
+                className="px-3 py-1.5 rounded-lg border border-[var(--theme-border-hairline)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] font-semibold cursor-pointer"
+              >
+                Leave to Bracket
+              </button>
+            </div>
+          )}
+          {!isActiveTourGame && isOutcomeForCurrentGame && (
+            <div
+              style={{
+                backgroundColor: 'var(--theme-surface-card)',
+                borderColor: 'var(--theme-accent-primary)',
+              }}
+              className="rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div className="text-[var(--theme-text-primary)]">
+                <span className="font-bold">
+                  {lastTournamentOutcome?.isChampion
+                    ? 'Tournament Champion!'
+                    : lastTournamentOutcome?.result === 'win'
+                    ? 'Bracket Victory Recorded'
+                    : lastTournamentOutcome?.result === 'draw'
+                    ? 'Draw Recorded — Replay Round'
+                    : 'Match Complete — Bracket Updated'}
+                </span>
+                <span className="text-[var(--theme-text-secondary)]">
+                  {' '}· +{lastTournamentOutcome?.coinsAwarded ?? 0} coins · +{lastTournamentOutcome?.xpAwarded ?? 0} XP
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleReturnToTournaments}
+                style={{
+                  backgroundColor: 'var(--theme-accent-primary)',
+                  color: '#020617',
+                }}
+                className="px-3.5 py-1.5 rounded-lg font-bold cursor-pointer"
+              >
+                View Updated Bracket
+              </button>
+            </div>
+          )}
+          {React.createElement(selectedGame.component, {
+            onBackToLobby:
+              isActiveTourGame || isOutcomeForCurrentGame
+                ? handleReturnToTournaments
+                : handleBackToLobby,
+            gameName: selectedGame.name,
+            difficulty: isActiveTourGame ? activeTournamentMatch.difficulty : aiDifficulty,
+          })}
+        </div>
+      );
     }
 
     switch (currentView) {
@@ -327,6 +414,14 @@ const AppContent: React.FC = () => {
             onSelectGame={handleSelectGame}
           />
         );
+      case 'tournaments':
+        return (
+          <TournamentsHub
+            onBackToLobby={handleBackToLobby}
+            onLaunchMatch={handleLaunchTournamentMatch}
+            onOpenCoins={() => setCurrentView('coins')}
+          />
+        );
       case 'leaderboard':
         return <Leaderboard onBack={() => setCurrentView('lobby')} />;
       case 'lobby':
@@ -336,6 +431,7 @@ const AppContent: React.FC = () => {
             games={GAMES}
             onSelectGame={handleSelectGame}
             onOpenChallenges={() => setCurrentView('challenges')}
+            onOpenTournaments={() => setCurrentView('tournaments')}
             onSelectChallenge={handleSelectChallenge}
             onOpenMatches={() => setCurrentView('matches')}
             aiDifficulty={aiDifficulty}
@@ -365,6 +461,7 @@ const AppContent: React.FC = () => {
       <Header
         currentView={currentView}
         setView={(v) => {
+          clearActiveTournamentMatch();
           setSelectedGameId(null);
           setSelectedChallenge(null);
           setCurrentView(v);

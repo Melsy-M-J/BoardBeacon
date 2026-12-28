@@ -125,6 +125,41 @@ export const ALL_BADGES: Badge[] = [
     icon: '💎',
     rarity: 'Legendary',
   },
+  {
+    id: 'tournament_contender',
+    name: 'Bracket Contender',
+    description: 'Entered your first Daily Tournament bracket on BoardBeacon.',
+    icon: '🎟️',
+    rarity: 'Common',
+  },
+  {
+    id: 'tournament_finalist',
+    name: "Finalist's Nerve",
+    description: 'Reached the Championship Final in a Daily Tournament bracket.',
+    icon: '⚔️',
+    rarity: 'Rare',
+  },
+  {
+    id: 'tournament_champion',
+    name: 'Crown of the Day',
+    description: 'Won a Daily Tournament bracket and claimed the daily trophy.',
+    icon: '👑',
+    rarity: 'Epic',
+  },
+  {
+    id: 'tournament_giant_slayer',
+    name: 'Giant Slayer',
+    description: 'Conquered an 8-player Championship Daily Tournament bracket.',
+    icon: '🛡️',
+    rarity: 'Epic',
+  },
+  {
+    id: 'tournament_grand_champion',
+    name: 'Triple Crown',
+    description: 'Won 3 Daily Tournament championships across your career.',
+    icon: '🏅',
+    rarity: 'Legendary',
+  },
 ];
 
 // Per-date memoization cache so repeated renders return the exact generated puzzle instantly

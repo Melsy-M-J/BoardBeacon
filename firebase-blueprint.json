@@ -142,7 +142,7 @@
         },
         "coinTransactions": {
           "type": "array",
-          "description": "Recent coin credit and debit ledger entries (max 200; categories: challenge, badge, archive_unlock, referral)."
+          "description": "Recent coin credit and debit ledger entries (max 200; categories: challenge, badge, archive_unlock, referral, tournament)."
         },
         "xpTransactions": {
           "type": "array",
@@ -399,6 +399,49 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TournamentEntry": {
+      "title": "TournamentEntry",
+      "description": "Non-PII player entry and bracket progress for a daily tournament.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "gameId": { "type": "string", "maxLength": 32 },
+        "mode": { "type": "string", "enum": ["ai", "community"], "maxLength": 16 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "bracketSize": { "type": "number" },
+        "roundReached": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "draws": { "type": "number" },
+        "score": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "eliminated", "champion"], "maxLength": 16 },
+        "bracketJson": { "type": "string", "maxLength": 12000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "tournamentId",
+        "date",
+        "gameId",
+        "mode",
+        "username",
+        "avatar",
+        "bracketSize",
+        "roundReached",
+        "wins",
+        "losses",
+        "draws",
+        "score",
+        "status",
+        "bracketJson",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -429,6 +472,10 @@
     "/referrals/{referredUid}": {
       "schema": { "$ref": "#/entities/ReferralRecord" },
       "description": "Immutable one-per-user referral redemption ledger; referrer may flip referrerClaimed from false to true once."
+    },
+    "/tournaments/{tournamentId}/entries/{userId}": {
+      "schema": { "$ref": "#/entities/TournamentEntry" },
+      "description": "Per-user daily tournament bracket entry and live community standings."
     }
   }
 }

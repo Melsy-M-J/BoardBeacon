@@ -23,6 +23,9 @@ import {
   CoinTransaction,
   XpTransaction,
   ReferralRecord,
+  ActiveTournamentMatch,
+  TournamentMatchOutcome,
+  TournamentEntryDoc,
 } from '../types';
 import {
   ALL_BADGES,
@@ -56,6 +59,13 @@ import {
   subscribeToSentReferrals,
   syncReferralCodeOwnerName,
 } from '../services/referralService';
+import {
+  evaluateTournamentBadges,
+  getTournamentChampionshipCount,
+  parseBracketJson,
+  resolveBracketMatch,
+  saveTournamentEntry,
+} from '../services/tournamentService';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'unverified' | 'authorized';
 
@@ -288,6 +298,15 @@ interface AuthContextType {
   joinedReferral: ReferralRecord | null;
   referralNotice: string | null;
   clearReferralNotice: () => void;
+  activeTournamentMatch: ActiveTournamentMatch | null;
+  startTournamentMatch: (
+    match: ActiveTournamentMatch,
+    entrySnapshot: Omit<TournamentEntryDoc, 'uid' | 'createdAt' | 'updatedAt'>
+  ) => void;
+  clearActiveTournamentMatch: () => void;
+  lastTournamentOutcome: TournamentMatchOutcome | null;
+  clearLastTournamentOutcome: () => void;
+  awardTournamentEntryBadge: () => { newBadges: Badge[]; coinsAwarded: number };
 }
 
 const initialProfile: UserProfile = buildDefaultUserProfile('guest', 'Challenger', '', 'password');
@@ -329,6 +348,12 @@ export const AuthContext = createContext<AuthContextType>({
   joinedReferral: null,
   referralNotice: null,
   clearReferralNotice: () => {},
+  activeTournamentMatch: null,
+  startTournamentMatch: () => {},
+  clearActiveTournamentMatch: () => {},
+  lastTournamentOutcome: null,
+  clearLastTournamentOutcome: () => {},
+  awardTournamentEntryBadge: () => ({ newBadges: [], coinsAwarded: 0 }),
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -346,9 +371,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sentReferrals, setSentReferrals] = useState<ReferralRecord[]>([]);
   const [joinedReferral, setJoinedReferral] = useState<ReferralRecord | null>(null);
   const [referralNotice, setReferralNotice] = useState<string | null>(null);
+  const [activeTournamentMatch, setActiveTournamentMatch] =
+    useState<ActiveTournamentMatch | null>(null);
+  const [lastTournamentOutcome, setLastTournamentOutcome] =
+    useState<TournamentMatchOutcome | null>(null);
 
   const referralCodeRef = useRef<string>('');
   referralCodeRef.current = referralCode;
+  const activeTournamentMatchRef = useRef<ActiveTournamentMatch | null>(null);
+  activeTournamentMatchRef.current = activeTournamentMatch;
+  const activeTournamentEntryRef = useRef<Omit<
+    TournamentEntryDoc,
+    'uid' | 'createdAt' | 'updatedAt'
+  > | null>(null);
   const claimingReferralIdsRef = useRef<Set<string>>(new Set());
   const pendingUsernameRef = useRef<string | undefined>(undefined);
   const unsubscribeProgressRef = useRef<(() => void) | null>(null);
@@ -356,6 +391,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
   const clearReferralNotice = useCallback(() => setReferralNotice(null), []);
+  const clearLastTournamentOutcome = useCallback(() => setLastTournamentOutcome(null), []);
+
+  const startTournamentMatch = useCallback(
+    (
+      match: ActiveTournamentMatch,
+      entrySnapshot: Omit<TournamentEntryDoc, 'uid' | 'createdAt' | 'updatedAt'>
+    ) => {
+      activeTournamentMatchRef.current = match;
+      activeTournamentEntryRef.current = entrySnapshot;
+      setActiveTournamentMatch(match);
+      setLastTournamentOutcome(null);
+    },
+    []
+  );
+
+  const clearActiveTournamentMatch = useCallback(() => {
+    activeTournamentMatchRef.current = null;
+    activeTournamentEntryRef.current = null;
+    setActiveTournamentMatch(null);
+  }, []);
+
+  const awardTournamentEntryBadge = useCallback(() => {
+    const prev = userRef.current;
+    const newBadges = evaluateTournamentBadges({
+      existingBadges: prev.unlockedBadges || [],
+      enteredTournament: true,
+      reachedFinal: false,
+      wonTournament: false,
+      wonEightPlayer: false,
+      totalChampionshipsWon: getTournamentChampionshipCount(prev),
+    });
+    if (newBadges.length === 0) {
+      return { newBadges: [], coinsAwarded: 0 };
+    }
+    const now = Date.now();
+    const coinsAwarded = newBadges.length * BADGE_EARNED_COINS;
+    const badgeTransactions = newBadges.map((badge, idx) =>
+      buildCoinTransaction({
+        type: 'credit',
+        amount: BADGE_EARNED_COINS,
+        reason: `Earned Badge: ${badge.name}`,
+        category: 'badge',
+        timestamp: now + idx,
+      })
+    );
+    const updatedUser: UserProfile = {
+      ...prev,
+      coins: (prev.coins || 0) + coinsAwarded,
+      unlockedBadges: [...(prev.unlockedBadges || []), ...newBadges],
+      coinTransactions: appendCoinTransactions(prev.coinTransactions, badgeTransactions),
+    };
+    userRef.current = updatedUser;
+    setUser(updatedUser);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+        console.error('Failed to save tournament entry badge:', err);
+      });
+    }
+    return { newBadges, coinsAwarded };
+  }, [firebaseUser]);
 
   // Capture ?ref=CODE from URL immediately even before sign-in
   useEffect(() => {
@@ -820,6 +915,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeReferralsRef.current();
       unsubscribeReferralsRef.current = null;
     }
+    activeTournamentMatchRef.current = null;
+    activeTournamentEntryRef.current = null;
+    setActiveTournamentMatch(null);
+    setLastTournamentOutcome(null);
     if (isFirebaseConfigured && auth) {
       await signOut(auth);
     }
@@ -1024,6 +1123,133 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedUser.coinTransactions,
           badgeTransactions
         );
+      }
+
+      // If this match is part of an active Daily Tournament bracket, resolve & reward it automatically
+      const activeTour = activeTournamentMatchRef.current;
+      const entrySnap = activeTournamentEntryRef.current;
+      if (activeTour && entrySnap && activeTour.tournament.gameId === gameId) {
+        const bracket = parseBracketJson(entrySnap.bracketJson);
+        if (bracket) {
+          const resolution = resolveBracketMatch({
+            bracket,
+            tournament: activeTour.tournament,
+            matchId: activeTour.matchId,
+            userResult: result,
+            turns,
+            durationSeconds,
+          });
+
+          const totalChamps =
+            getTournamentChampionshipCount(updatedUser) + (resolution.isChampion ? 1 : 0);
+          const tourBadges = evaluateTournamentBadges({
+            existingBadges: updatedUser.unlockedBadges || [],
+            enteredTournament: true,
+            reachedFinal: resolution.reachedFinal,
+            wonTournament: resolution.isChampion,
+            wonEightPlayer:
+              resolution.isChampion && activeTour.tournament.bracketSize === 8,
+            totalChampionshipsWon: totalChamps,
+          });
+
+          const now = Date.now();
+          const newCoinTxs: CoinTransaction[] = [];
+          const newXpTxs: XpTransaction[] = [];
+          let totalCoinsAdded = resolution.coinsAwarded;
+
+          if (resolution.coinsAwarded > 0) {
+            newCoinTxs.push(
+              buildCoinTransaction({
+                type: 'credit',
+                amount: resolution.coinsAwarded,
+                reason: resolution.isChampion
+                  ? `Tournament Champion: ${activeTour.tournament.title} (${activeTour.roundLabel})`
+                  : `Tournament Win: ${activeTour.tournament.title} (${activeTour.roundLabel})`,
+                category: 'tournament',
+                timestamp: now,
+              })
+            );
+          }
+
+          if (tourBadges.length > 0) {
+            const badgeBonus = tourBadges.length * BADGE_EARNED_COINS;
+            totalCoinsAdded += badgeBonus;
+            tourBadges.forEach((badge, idx) => {
+              newCoinTxs.push(
+                buildCoinTransaction({
+                  type: 'credit',
+                  amount: BADGE_EARNED_COINS,
+                  reason: `Earned Badge: ${badge.name}`,
+                  category: 'badge',
+                  timestamp: now + idx + 1,
+                })
+              );
+            });
+            updatedUser.unlockedBadges = [...(updatedUser.unlockedBadges || []), ...tourBadges];
+          }
+
+          if (resolution.xpAwarded > 0) {
+            newXpTxs.push(
+              buildXpTransaction({
+                amount: resolution.xpAwarded,
+                reason: resolution.isChampion
+                  ? `Tournament Champion: ${activeTour.tournament.title}`
+                  : `Tournament ${result === 'win' ? 'Win' : result === 'draw' ? 'Draw' : 'Participation'}: ${activeTour.tournament.title} (${activeTour.roundLabel})`,
+                category: 'tournament',
+                timestamp: now,
+              })
+            );
+          }
+
+          if (totalCoinsAdded > 0) {
+            updatedUser.coins = (updatedUser.coins || 0) + totalCoinsAdded;
+            updatedUser.coinTransactions = appendCoinTransactions(
+              updatedUser.coinTransactions,
+              newCoinTxs
+            );
+          }
+
+          if (resolution.xpAwarded > 0) {
+            updatedUser.points = (updatedUser.points || 0) + resolution.xpAwarded;
+            updatedUser.xpTransactions = appendXpTransactions(
+              updatedUser.xpTransactions,
+              newXpTxs
+            );
+          }
+
+          const updatedEntry: Omit<TournamentEntryDoc, 'uid' | 'createdAt' | 'updatedAt'> = {
+            ...entrySnap,
+            roundReached: Math.max(entrySnap.roundReached, resolution.roundReached),
+            wins: Math.min(3, entrySnap.wins + resolution.winsDelta),
+            losses: Math.min(1, entrySnap.losses + resolution.lossesDelta),
+            draws: entrySnap.draws + resolution.drawsDelta,
+            score: Math.min(10000, entrySnap.score + resolution.scoreDelta),
+            status: resolution.status,
+            bracketJson: JSON.stringify(resolution.updatedBracket),
+          };
+
+          activeTournamentMatchRef.current = null;
+          activeTournamentEntryRef.current = null;
+          setActiveTournamentMatch(null);
+          setLastTournamentOutcome({
+            tournamentTitle: activeTour.tournament.title,
+            roundLabel: activeTour.roundLabel,
+            opponentName: activeTour.opponent.name,
+            result,
+            coinsAwarded: totalCoinsAdded,
+            xpAwarded: resolution.xpAwarded,
+            newBadges: tourBadges,
+            tournamentStatus: resolution.status,
+            nextRoundLabel: resolution.nextRoundLabel,
+            isChampion: resolution.isChampion,
+          });
+
+          if (firebaseUser?.uid && firebaseUser.emailVerified) {
+            void saveTournamentEntry(firebaseUser.uid, updatedEntry).catch((err) => {
+              console.error('Failed to persist tournament match update:', err);
+            });
+          }
+        }
       }
 
       userRef.current = updatedUser;
@@ -1276,6 +1502,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         joinedReferral,
         referralNotice,
         clearReferralNotice,
+        activeTournamentMatch,
+        startTournamentMatch,
+        clearActiveTournamentMatch,
+        lastTournamentOutcome,
+        clearLastTournamentOutcome,
+        awardTournamentEntryBadge,
       }}
     >
       {children}

@@ -2,11 +2,12 @@ import React, { useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { GameAudioContext } from '../contexts/AudioContext';
 import { ThemeContext } from '../contexts/ThemeContext';
-import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins } from 'lucide-react';
+import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins, Swords } from 'lucide-react';
 
 type HeaderView =
   | 'lobby'
   | 'challenges'
+  | 'tournaments'
   | 'profile'
   | 'leaderboard'
   | 'coins'
@@ -87,6 +88,20 @@ export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/40 hidden md:inline-block">
             {user.dailyStreak ?? 0}d
           </span>
+        </button>
+
+        {/* Daily Tournaments Nav item */}
+        <button
+          onClick={() => setView('tournaments')}
+          className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            currentView === 'tournaments'
+              ? 'bg-[var(--theme-accent-glow)] text-[var(--theme-accent-hover)] border border-[var(--theme-accent-primary)] font-bold'
+              : 'hover:bg-black/10 dark:hover:bg-white/10 opacity-80 hover:opacity-100'
+          }`}
+          title="Daily Tournaments — bracket matches for coins & exclusive badges"
+        >
+          <Swords className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">Cups</span>
         </button>
 
         {/* Coins Balance Button */}

@@ -175,7 +175,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
       typeof c.reason !== 'string' ||
       c.reason.length < 1 ||
       c.reason.length > 200 ||
-      !['challenge', 'badge', 'archive_unlock', 'referral'].includes(String(c.category)) ||
+      !['challenge', 'badge', 'archive_unlock', 'referral', 'tournament'].includes(String(c.category)) ||
       typeof c.timestamp !== 'number' ||
       !Number.isFinite(c.timestamp) ||
       c.timestamp <= 0
@@ -202,7 +202,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
       typeof x.reason !== 'string' ||
       x.reason.length < 1 ||
       x.reason.length > 200 ||
-      !['challenge', 'daily_login', 'welcome_bonus', 'match'].includes(String(x.category)) ||
+      !['challenge', 'daily_login', 'welcome_bonus', 'match', 'tournament'].includes(String(x.category)) ||
       typeof x.timestamp !== 'number' ||
       !Number.isFinite(x.timestamp) ||
       x.timestamp <= 0
@@ -329,7 +329,8 @@ function sanitizeCoinTransaction(tx: Partial<CoinTransaction>): CoinTransaction 
     tx.category === 'challenge' ||
     tx.category === 'badge' ||
     tx.category === 'archive_unlock' ||
-    tx.category === 'referral'
+    tx.category === 'referral' ||
+    tx.category === 'tournament'
       ? tx.category
       : 'challenge';
   return {
@@ -347,7 +348,8 @@ function sanitizeXpTransaction(tx: Partial<XpTransaction>): XpTransaction {
     tx.category === 'challenge' ||
     tx.category === 'daily_login' ||
     tx.category === 'welcome_bonus' ||
-    tx.category === 'match'
+    tx.category === 'match' ||
+    tx.category === 'tournament'
       ? tx.category
       : 'challenge';
   return {

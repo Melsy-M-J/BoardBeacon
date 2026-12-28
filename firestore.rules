@@ -100,7 +100,7 @@ service cloud.firestore {
         && tx.type in ['credit', 'debit']
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
-        && tx.category in ['challenge', 'badge', 'archive_unlock', 'referral']
+        && tx.category in ['challenge', 'badge', 'archive_unlock', 'referral', 'tournament']
         && tx.timestamp is number && tx.timestamp > 0;
     }
 
@@ -110,7 +110,7 @@ service cloud.firestore {
         && tx.id is string && tx.id.size() >= 1 && tx.id.size() <= 128
         && tx.amount is number && tx.amount > 0
         && tx.reason is string && tx.reason.size() >= 1 && tx.reason.size() <= 200
-        && tx.category in ['challenge', 'daily_login', 'welcome_bonus', 'match']
+        && tx.category in ['challenge', 'daily_login', 'welcome_bonus', 'match', 'tournament']
         && tx.timestamp is number && tx.timestamp > 0;
     }
 
@@ -263,6 +263,39 @@ service cloud.firestore {
         && data.referrerCoins is number && data.referrerCoins == 100
         && data.referredCoins is number && data.referredCoins == 50
         && data.referrerClaimed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTournamentEntry(data, tournamentId, userId) {
+      return data.keys().hasAll([
+          'uid', 'tournamentId', 'date', 'gameId', 'mode', 'username', 'avatar',
+          'bracketSize', 'roundReached', 'wins', 'losses', 'draws', 'score',
+          'status', 'bracketJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'tournamentId', 'date', 'gameId', 'mode', 'username', 'avatar',
+          'bracketSize', 'roundReached', 'wins', 'losses', 'draws', 'score',
+          'status', 'bracketJson', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.tournamentId)
+        && data.tournamentId == tournamentId
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 32
+        && data.mode in ['ai', 'community']
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 16
+        && data.bracketSize in [4, 8]
+        && data.roundReached is number && data.roundReached >= 1 && data.roundReached <= 4
+        && data.wins is number && data.wins >= 0 && data.wins <= 3
+        && data.losses is number && data.losses >= 0 && data.losses <= 1
+        && data.draws is number && data.draws >= 0 && data.draws <= 50
+        && data.score is number && data.score >= 0 && data.score <= 10000
+        && data.status in ['active', 'eliminated', 'champion']
+        && data.bracketJson is string && data.bracketJson.size() <= 12000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -420,6 +453,33 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['referrerClaimed', 'updatedAt']);
+    }
+
+    // Daily Tournaments — non-PII per-user bracket entries & live community standings
+    match /tournaments/{tournamentId}/entries/{userId} {
+      allow get: if isValidId(tournamentId) && isValidId(userId) && isSignedIn() && isVerified();
+      allow list: if isValidId(tournamentId) && isSignedIn() && isVerified() && existing().tournamentId == tournamentId;
+      allow create: if isValidId(tournamentId)
+        && isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidTournamentEntry(incoming(), tournamentId, userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidParentUser(userId);
+      allow update: if isValidId(tournamentId)
+        && isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidTournamentEntry(incoming(), tournamentId, userId)
+        && incoming().uid == existing().uid
+        && incoming().tournamentId == existing().tournamentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && hasValidParentUser(userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'avatar', 'mode', 'roundReached', 'wins', 'losses',
+          'draws', 'score', 'status', 'bracketJson', 'updatedAt'
+        ]);
+      allow delete: if isValidId(tournamentId) && isValidId(userId) && isVerifiedOwner(userId);
     }
   }
 }

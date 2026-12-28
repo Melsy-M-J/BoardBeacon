@@ -2,6 +2,7 @@ import React from 'react';
 export * from './types/recorder';
 export * from './types/challenges';
 export * from './types/theme';
+export * from './types/tournaments';
 import { Badge } from './types/challenges';
 import { ThemeId } from './types/theme';
 
@@ -71,7 +72,7 @@ export interface CoinTransaction {
   type: 'credit' | 'debit';
   amount: number;
   reason: string;
-  category: 'challenge' | 'badge' | 'archive_unlock' | 'referral';
+  category: 'challenge' | 'badge' | 'archive_unlock' | 'referral' | 'tournament';
   timestamp: number;
 }
 
@@ -90,7 +91,7 @@ export interface XpTransaction {
   id: string;
   amount: number;
   reason: string;
-  category: 'challenge' | 'daily_login' | 'welcome_bonus' | 'match';
+  category: 'challenge' | 'daily_login' | 'welcome_bonus' | 'match' | 'tournament';
   timestamp: number;
 }
 

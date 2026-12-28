@@ -29,6 +29,7 @@ const CATEGORY_LABELS: Record<CoinTransaction['category'], string> = {
   badge: 'Badge Reward',
   archive_unlock: 'Archive Unlock',
   referral: 'Referral Bonus',
+  tournament: 'Tournament Reward',
 };
 
 function formatDateTime(timestamp: number): string {

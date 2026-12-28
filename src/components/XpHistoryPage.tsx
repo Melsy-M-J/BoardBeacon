@@ -35,6 +35,7 @@ const CATEGORY_LABELS: Record<XpTransaction['category'], string> = {
   daily_login: 'Daily Login',
   welcome_bonus: 'Starter Bonus',
   match: 'Match Bonus',
+  tournament: 'Daily Tournament',
 };
 
 function formatDateTime(timestamp: number): string {
@@ -328,6 +329,7 @@ export const XpHistoryPage: React.FC<XpHistoryPageProps> = ({
                 [
                   { id: 'all', label: `All (${allEntries.length})` },
                   { id: 'challenge', label: 'Daily Challenges' },
+                  { id: 'tournament', label: 'Tournaments' },
                   { id: 'daily_login', label: 'Daily Login' },
                   { id: 'welcome_bonus', label: 'Starter Bonus' },
                 ] as const
