@@ -409,7 +409,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
   };
 
   const handleC4ColClick = (col: number) => {
-    if (recorder.isReviewMode || isSuccess) return;
+    if (recorder.isReviewMode || isSuccess || isFailed) return;
 
     const winCols: number[] = challenge.puzzleData?.winningCols ||
       (challenge.puzzleData?.winningCol !== undefined ? [challenge.puzzleData.winningCol] : [2, 6]);
@@ -426,19 +426,25 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
 
     const newBoard = c4Board.map((row) => [...row]);
     newBoard[targetRow][col] = 'Y';
-    setC4Board(newBoard);
     playMoveSound('place');
 
     const connectsFour = checkConnectFourWin(newBoard, targetRow, col, 'Y');
     const isWin = connectsFour || winCols.includes(col);
 
     if (isWin) {
+      setC4Board(newBoard);
       handleChallengeSuccess(`Drop Col ${col + 1}`, `Dropped Yellow disc into Column ${col + 1} to align 4-in-a-row!`);
     } else {
-      setFeedbackMsg(
-        `Column ${col + 1} did not create a 4-in-a-row connection. Check the hint for the winning columns!`
+      // Reset the board immediately so stray discs cannot accumulate into an unintended 4-in-a-row
+      if (challenge.puzzleData?.board) {
+        setC4Board(challenge.puzzleData.board.map((row: (string | null)[]) => [...row]));
+      }
+      const reason = `Column ${col + 1} does not create a 4-in-a-row connection. The board has been reset.`;
+      handleChallengeFailure(
+        `Drop Col ${col + 1} [Wrong]`,
+        `Dropped disc in Column ${col + 1}, missing the winning 4-in-a-row.`,
+        reason
       );
-      playLoseSound();
     }
   };
 
@@ -992,8 +998,8 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
                 <button
                   key={c}
                   onClick={() => handleC4ColClick(c)}
-                  disabled={isSuccess}
-                  className="h-8 rounded-lg bg-[var(--theme-surface-card)] hover:bg-[var(--theme-accent-primary)] hover:text-slate-950 text-[var(--theme-text-primary)] font-bold font-mono text-xs flex items-center justify-center transition-colors border border-[var(--theme-border-hairline)]"
+                  disabled={isSuccess || isFailed || recorder.isReviewMode}
+                  className="h-8 rounded-lg bg-[var(--theme-surface-card)] hover:bg-[var(--theme-accent-primary)] hover:text-slate-950 disabled:opacity-50 disabled:cursor-not-allowed text-[var(--theme-text-primary)] font-bold font-mono text-xs flex items-center justify-center transition-colors border border-[var(--theme-border-hairline)]"
                 >
                   ↓ {c + 1}
                 </button>
@@ -1006,7 +1012,16 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
                   row.map((cell, c) => (
                     <div
                       key={`${r}-${c}`}
-                      className="aspect-square w-full h-full relative rounded-full bg-[var(--theme-bg-canvas)] flex items-center justify-center shadow-inner overflow-hidden select-none"
+                      onClick={() => {
+                        if (!isSuccess && !isFailed && !recorder.isReviewMode) {
+                          handleC4ColClick(c);
+                        }
+                      }}
+                      className={`aspect-square w-full h-full relative rounded-full bg-[var(--theme-bg-canvas)] flex items-center justify-center shadow-inner overflow-hidden select-none ${
+                        !isSuccess && !isFailed && !recorder.isReviewMode
+                          ? 'cursor-pointer hover:ring-2 hover:ring-[var(--theme-accent-primary)]/50 transition-shadow'
+                          : ''
+                      }`}
                     >
                       {cell === 'Y' && (
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -1382,13 +1397,6 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({ challeng
               <h2 className="text-2xl font-extrabold text-[var(--theme-text-primary)]">
                 Challenge Failed
               </h2>
-              <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] mt-1">
-                {failureReason || 'Wrong cell selected. That attempt did not solve the puzzle.'}
-              </p>
-            </div>
-
-            <div className="w-full bg-rose-950/35 border border-rose-500/30 rounded-2xl px-4 py-3 text-xs text-rose-200 font-medium">
-              Result recorded as a failed attempt in your match history.
             </div>
 
             <div className="w-full flex flex-col sm:flex-row gap-2.5 pt-2">
