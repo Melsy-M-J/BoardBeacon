@@ -66,6 +66,14 @@ import {
   resolveBracketMatch,
   saveTournamentEntry,
 } from '../services/tournamentService';
+import {
+  SHOP_AVATARS,
+  SHOP_CONSUMABLES,
+  SHOP_THEMES,
+  isAvatarUnlocked,
+  isThemeUnlocked,
+} from '../services/shopService';
+import { THEMES } from '../types/theme';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'unverified' | 'authorized';
 
@@ -77,18 +85,40 @@ function getYesterdayDateString(): string {
   ).padStart(2, '0')}`;
 }
 
+function getTwoDaysAgoDateString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 2);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
 function normalizeBrokenDailyStreak(profile: UserProfile): {
   updatedProfile: UserProfile;
   changed: boolean;
+  usedFreeze?: boolean;
 } {
   const today = getTodayDateString();
   const yesterday = getYesterdayDateString();
+  const twoDaysAgo = getTwoDaysAgoDateString();
   const hasCompletedAny = (profile.completedChallengeIds?.length || 0) > 0;
   const lastDate = profile.lastChallengeDate || '';
 
   const isLegacyUnplayedStreak = !lastDate && !hasCompletedAny && (profile.dailyStreak || 0) > 0;
   const isMissedDayStreak =
     Boolean(lastDate) && lastDate !== today && lastDate !== yesterday && (profile.dailyStreak || 0) > 0;
+
+  if (isMissedDayStreak && lastDate === twoDaysAgo && (profile.streakFreezes || 0) > 0) {
+    return {
+      updatedProfile: {
+        ...profile,
+        streakFreezes: Math.max(0, (profile.streakFreezes || 0) - 1),
+        lastChallengeDate: yesterday,
+      },
+      changed: true,
+      usedFreeze: true,
+    };
+  }
 
   if (isLegacyUnplayedStreak || isMissedDayStreak) {
     return {
@@ -307,6 +337,13 @@ interface AuthContextType {
   lastTournamentOutcome: TournamentMatchOutcome | null;
   clearLastTournamentOutcome: () => void;
   awardTournamentEntryBadge: () => { newBadges: Badge[]; coinsAwarded: number };
+  purchaseShopTheme: (themeId: ThemeId) => { success: boolean; error?: string };
+  purchaseShopAvatar: (avatar: string) => { success: boolean; error?: string };
+  purchaseShopConsumable: (
+    itemId: 'streak_freeze' | 'hint_token' | 'tournament_boost'
+  ) => { success: boolean; error?: string };
+  consumeHintToken: () => boolean;
+  consumeTournamentBoost: () => boolean;
 }
 
 const initialProfile: UserProfile = buildDefaultUserProfile('guest', 'Challenger', '', 'password');
@@ -354,6 +391,11 @@ export const AuthContext = createContext<AuthContextType>({
   lastTournamentOutcome: null,
   clearLastTournamentOutcome: () => {},
   awardTournamentEntryBadge: () => ({ newBadges: [], coinsAwarded: 0 }),
+  purchaseShopTheme: () => ({ success: false }),
+  purchaseShopAvatar: () => ({ success: false }),
+  purchaseShopConsumable: () => ({ success: false }),
+  consumeHintToken: () => false,
+  consumeTournamentBoost: () => false,
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -494,6 +536,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let finalProfile = updatedProfile;
     let shouldSave = streakCheck.changed || loginChanged;
+    if (streakCheck.usedFreeze) {
+      setReferralNotice(
+        `Streak Freeze used! Your ${updatedProfile.dailyStreak}-day Daily Challenge streak was protected.`
+      );
+    }
 
     if (combinedNewBadges.length > 0) {
       const now = Date.now();
@@ -1155,16 +1202,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const now = Date.now();
           const newCoinTxs: CoinTransaction[] = [];
           const newXpTxs: XpTransaction[] = [];
-          let totalCoinsAdded = resolution.coinsAwarded;
+          const boostApplied = Boolean(
+            activeTour.boosted &&
+              result === 'win' &&
+              resolution.coinsAwarded > 0 &&
+              (updatedUser.tournamentBoosts || 0) > 0
+          );
+          const boostedBonusCoins = boostApplied
+            ? Math.round(resolution.coinsAwarded * 0.5)
+            : 0;
+          const matchCoinsAwarded = resolution.coinsAwarded + boostedBonusCoins;
+          let totalCoinsAdded = matchCoinsAwarded;
 
-          if (resolution.coinsAwarded > 0) {
+          if (boostApplied) {
+            updatedUser.tournamentBoosts = Math.max(
+              0,
+              (updatedUser.tournamentBoosts || 0) - 1
+            );
+          }
+
+          if (matchCoinsAwarded > 0) {
             newCoinTxs.push(
               buildCoinTransaction({
                 type: 'credit',
-                amount: resolution.coinsAwarded,
+                amount: matchCoinsAwarded,
                 reason: resolution.isChampion
-                  ? `Tournament Champion: ${activeTour.tournament.title} (${activeTour.roundLabel})`
-                  : `Tournament Win: ${activeTour.tournament.title} (${activeTour.roundLabel})`,
+                  ? `Tournament Champion: ${activeTour.tournament.title} (${activeTour.roundLabel})${boostApplied ? ' · Boosted +50%' : ''}`
+                  : `Tournament Win: ${activeTour.tournament.title} (${activeTour.roundLabel})${boostApplied ? ' · Boosted +50%' : ''}`,
                 category: 'tournament',
                 timestamp: now,
               })
@@ -1468,6 +1532,161 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [firebaseUser]
   );
 
+  const purchaseShopTheme = useCallback(
+    (themeId: ThemeId): { success: boolean; error?: string } => {
+      const prev = userRef.current;
+      if (isThemeUnlocked(prev, themeId)) return { success: true };
+      const item = SHOP_THEMES.find((t) => t.id === themeId);
+      if (!item) return { success: false, error: 'Theme not available in shop.' };
+      const currentCoins = prev.coins || 0;
+      if (currentCoins < item.cost) {
+        return {
+          success: false,
+          error: `You need ${item.cost} coins to unlock ${THEMES[themeId].name}.`,
+        };
+      }
+      const debitTx = buildCoinTransaction({
+        type: 'debit',
+        amount: item.cost,
+        reason: `Unlocked Board Theme: ${THEMES[themeId].name}`,
+        category: 'shop_purchase',
+        timestamp: Date.now(),
+      });
+      const updatedUser: UserProfile = {
+        ...prev,
+        coins: currentCoins - item.cost,
+        ownedThemes: Array.from(new Set([...(prev.ownedThemes || []), themeId])),
+        coinTransactions: appendCoinTransactions(prev.coinTransactions, [debitTx]),
+      };
+      userRef.current = updatedUser;
+      setUser(updatedUser);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+          console.error('Failed to save theme purchase:', err);
+        });
+      }
+      return { success: true };
+    },
+    [firebaseUser]
+  );
+
+  const purchaseShopAvatar = useCallback(
+    (avatar: string): { success: boolean; error?: string } => {
+      const prev = userRef.current;
+      if (isAvatarUnlocked(prev, avatar)) return { success: true };
+      const item = SHOP_AVATARS.find((a) => a.emoji === avatar);
+      if (!item) return { success: false, error: 'Avatar not available in shop.' };
+      const currentCoins = prev.coins || 0;
+      if (currentCoins < item.cost) {
+        return {
+          success: false,
+          error: `You need ${item.cost} coins to unlock ${item.name}.`,
+        };
+      }
+      const debitTx = buildCoinTransaction({
+        type: 'debit',
+        amount: item.cost,
+        reason: `Unlocked Avatar: ${item.name} (${item.emoji})`,
+        category: 'shop_purchase',
+        timestamp: Date.now(),
+      });
+      const updatedUser: UserProfile = {
+        ...prev,
+        coins: currentCoins - item.cost,
+        ownedAvatars: Array.from(new Set([...(prev.ownedAvatars || []), avatar])),
+        coinTransactions: appendCoinTransactions(prev.coinTransactions, [debitTx]),
+      };
+      userRef.current = updatedUser;
+      setUser(updatedUser);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+          console.error('Failed to save avatar purchase:', err);
+        });
+      }
+      return { success: true };
+    },
+    [firebaseUser]
+  );
+
+  const purchaseShopConsumable = useCallback(
+    (
+      itemId: 'streak_freeze' | 'hint_token' | 'tournament_boost'
+    ): { success: boolean; error?: string } => {
+      const prev = userRef.current;
+      const item = SHOP_CONSUMABLES.find((c) => c.id === itemId);
+      if (!item) return { success: false, error: 'Item not available in shop.' };
+      const currentCoins = prev.coins || 0;
+      if (currentCoins < item.cost) {
+        return {
+          success: false,
+          error: `You need ${item.cost} coins to buy ${item.name}.`,
+        };
+      }
+      const debitTx = buildCoinTransaction({
+        type: 'debit',
+        amount: item.cost,
+        reason: `Bought ${item.quantity > 1 ? `${item.quantity}× ` : ''}${item.name}`,
+        category: 'shop_purchase',
+        timestamp: Date.now(),
+      });
+      const updatedUser: UserProfile = {
+        ...prev,
+        coins: currentCoins - item.cost,
+        coinTransactions: appendCoinTransactions(prev.coinTransactions, [debitTx]),
+        ...(itemId === 'streak_freeze'
+          ? { streakFreezes: Math.min(999, (prev.streakFreezes || 0) + item.quantity) }
+          : itemId === 'hint_token'
+          ? { hintTokens: Math.min(999, (prev.hintTokens || 0) + item.quantity) }
+          : { tournamentBoosts: Math.min(999, (prev.tournamentBoosts || 0) + item.quantity) }),
+      };
+      userRef.current = updatedUser;
+      setUser(updatedUser);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+          console.error('Failed to save consumable purchase:', err);
+        });
+      }
+      return { success: true };
+    },
+    [firebaseUser]
+  );
+
+  const consumeHintToken = useCallback((): boolean => {
+    const prev = userRef.current;
+    const count = prev.hintTokens || 0;
+    if (count <= 0) return false;
+    const updatedUser: UserProfile = {
+      ...prev,
+      hintTokens: count - 1,
+    };
+    userRef.current = updatedUser;
+    setUser(updatedUser);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+        console.error('Failed to consume hint token:', err);
+      });
+    }
+    return true;
+  }, [firebaseUser]);
+
+  const consumeTournamentBoost = useCallback((): boolean => {
+    const prev = userRef.current;
+    const count = prev.tournamentBoosts || 0;
+    if (count <= 0) return false;
+    const updatedUser: UserProfile = {
+      ...prev,
+      tournamentBoosts: count - 1,
+    };
+    userRef.current = updatedUser;
+    setUser(updatedUser);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void saveUserProgress(firebaseUser.uid, updatedUser).catch((err) => {
+        console.error('Failed to consume tournament boost:', err);
+      });
+    }
+    return true;
+  }, [firebaseUser]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -1508,6 +1727,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastTournamentOutcome,
         clearLastTournamentOutcome,
         awardTournamentEntryBadge,
+        purchaseShopTheme,
+        purchaseShopAvatar,
+        purchaseShopConsumable,
+        consumeHintToken,
+        consumeTournamentBoost,
       }}
     >
       {children}

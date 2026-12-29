@@ -3,7 +3,10 @@ export type ThemeId =
   | 'neon-cyberpunk'
   | 'minimalist-paper'
   | 'walnut-woodcraft'
-  | 'emerald-casino';
+  | 'emerald-casino'
+  | 'obsidian-gold'
+  | 'arctic-frost'
+  | 'sakura-dusk';
 
 export interface ThemeColors {
   // App Canvas & Surfaces
@@ -248,6 +251,126 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
       cellDark: '#0b3020',
       p1: '#fef08a',
       p2: '#f87171',
+    },
+  },
+
+  'obsidian-gold': {
+    id: 'obsidian-gold',
+    name: 'Obsidian Gold',
+    tagline: 'Matte volcanic slate inlaid with brushed champagne gold accents',
+    category: 'dark',
+    colors: {
+      bgCanvas: '#09090b',
+      surfaceCard: '#141418',
+      surfaceCardHover: '#1f1f26',
+      borderHairline: '#2a2a33',
+      textPrimary: '#fafaf9',
+      textSecondary: '#d6d3d1',
+      textMuted: '#78716c',
+      accentPrimary: '#eab308',
+      accentHover: '#facc15',
+      accentGlow: 'rgba(234, 179, 8, 0.25)',
+
+      boardCasing: '#0c0c0f',
+      boardBorder: '#3f3620',
+      gridBg: '#060608',
+      cellLight: '#262420',
+      cellDark: '#161513',
+      cellTextLight: '#fef08a',
+      cellTextDark: '#a8a29e',
+      highlightMove: 'rgba(234, 179, 8, 0.4)',
+      highlightWin: 'rgba(250, 204, 21, 0.5)',
+
+      piecePlayer: '#facc15',
+      pieceOpponent: '#e2e8f0',
+      piecePlayerBorder: '#fef08a',
+      pieceOpponentBorder: '#94a3b8',
+    },
+    preview: {
+      cellLight: '#262420',
+      cellDark: '#161513',
+      p1: '#facc15',
+      p2: '#e2e8f0',
+    },
+  },
+
+  'arctic-frost': {
+    id: 'arctic-frost',
+    name: 'Arctic Frost',
+    tagline: 'Crisp glacial alabaster paired with deep fjord slate and ice blue',
+    category: 'light',
+    colors: {
+      bgCanvas: '#f1f5f9',
+      surfaceCard: '#ffffff',
+      surfaceCardHover: '#e2e8f0',
+      borderHairline: '#cbd5e1',
+      textPrimary: '#0f172a',
+      textSecondary: '#475569',
+      textMuted: '#64748b',
+      accentPrimary: '#0284c7',
+      accentHover: '#0369a1',
+      accentGlow: 'rgba(2, 132, 199, 0.18)',
+
+      boardCasing: '#e2e8f0',
+      boardBorder: '#94a3b8',
+      gridBg: '#cbd5e1',
+      cellLight: '#f8fafc',
+      cellDark: '#dbeafe',
+      cellTextLight: '#0f172a',
+      cellTextDark: '#1e3a8a',
+      highlightMove: 'rgba(2, 132, 199, 0.3)',
+      highlightWin: 'rgba(14, 165, 233, 0.4)',
+
+      piecePlayer: '#0284c7',
+      pieceOpponent: '#334155',
+      piecePlayerBorder: '#7dd3fc',
+      pieceOpponentBorder: '#64748b',
+    },
+    preview: {
+      cellLight: '#f8fafc',
+      cellDark: '#dbeafe',
+      p1: '#0284c7',
+      p2: '#334155',
+    },
+  },
+
+  'sakura-dusk': {
+    id: 'sakura-dusk',
+    name: 'Sakura Dusk',
+    tagline: 'Twilight plum lacquer warmed with soft blossom rose & pearl',
+    category: 'dark',
+    colors: {
+      bgCanvas: '#181018',
+      surfaceCard: '#231622',
+      surfaceCardHover: '#301f2f',
+      borderHairline: '#412b40',
+      textPrimary: '#fdf2f8',
+      textSecondary: '#f9a8d4',
+      textMuted: '#be185d',
+      accentPrimary: '#f472b6',
+      accentHover: '#f9a8d4',
+      accentGlow: 'rgba(244, 114, 182, 0.28)',
+
+      boardCasing: '#1a1019',
+      boardBorder: '#523450',
+      gridBg: '#120b12',
+      cellLight: '#3a2638',
+      cellDark: '#261825',
+      cellTextLight: '#fce7f3',
+      cellTextDark: '#f472b6',
+      highlightMove: 'rgba(244, 114, 182, 0.38)',
+      highlightWin: 'rgba(251, 191, 36, 0.42)',
+
+      piecePlayer: '#f472b6',
+      pieceOpponent: '#fef3c7',
+      piecePlayerBorder: '#fbcfe8',
+      pieceOpponentBorder: '#fcd34d',
+    },
+    preview: {
+      cellLight: '#3a2638',
+      cellDark: '#261825',
+      p1: '#f472b6',
+      p2: '#fef3c7',
     },
   },
 };

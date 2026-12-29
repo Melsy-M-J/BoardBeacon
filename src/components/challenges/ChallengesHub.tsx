@@ -115,7 +115,7 @@ export const ChallengesHub: React.FC<ChallengesHubProps> = ({
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-[var(--theme-text-secondary)] tracking-wider block">
-                  Daily Streak
+                  Daily Streak{(user.streakFreezes || 0) > 0 ? ` · ${user.streakFreezes} Freeze` : ''}
                 </span>
                 <span className="text-xl font-black text-[var(--theme-text-primary)] font-mono">
                   {dailyStreak} {dailyStreak === 1 ? 'Day' : 'Days'}

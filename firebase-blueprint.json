@@ -89,7 +89,7 @@
         },
         "theme": {
           "type": "string",
-          "enum": ["classic-midnight", "neon-cyberpunk", "minimalist-paper", "walnut-woodcraft", "emerald-casino"],
+          "enum": ["classic-midnight", "neon-cyberpunk", "minimalist-paper", "walnut-woodcraft", "emerald-casino", "obsidian-gold", "arctic-frost", "sakura-dusk"],
           "maxLength": 32
         },
         "aiDifficulty": {
@@ -142,7 +142,7 @@
         },
         "coinTransactions": {
           "type": "array",
-          "description": "Recent coin credit and debit ledger entries (max 200; categories: challenge, badge, archive_unlock, referral, tournament)."
+          "description": "Recent coin credit and debit ledger entries (max 200; categories: challenge, badge, archive_unlock, referral, tournament, shop_purchase)."
         },
         "xpTransactions": {
           "type": "array",
@@ -162,6 +162,26 @@
         },
         "recentGames": {
           "type": "array"
+        },
+        "ownedThemes": {
+          "type": "array",
+          "description": "Coin-unlocked premium theme IDs (max 20)."
+        },
+        "ownedAvatars": {
+          "type": "array",
+          "description": "Coin-unlocked exclusive avatar emojis (max 30)."
+        },
+        "streakFreezes": {
+          "type": "number",
+          "description": "Daily challenge streak freeze tokens owned."
+        },
+        "hintTokens": {
+          "type": "number",
+          "description": "In-game hint tokens owned for Friend Challenge matches."
+        },
+        "tournamentBoosts": {
+          "type": "number",
+          "description": "Daily Tournament +50% coin boost tokens owned."
         },
         "updatedAt": {
           "type": "string",
@@ -442,6 +462,41 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time shareable friend challenge room for Tic-Tac-Toe and Connect Four.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
+        "gameId": { "type": "string", "enum": ["tic-tac-toe", "connect-four"], "maxLength": 24 },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "hostAvatar": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "guestUid": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 32 },
+        "guestAvatar": { "type": "string", "maxLength": 16 },
+        "currentTurn": { "type": "string", "enum": ["host", "guest"], "maxLength": 8 },
+        "startingPlayer": { "type": "string", "enum": ["host", "guest"], "maxLength": 8 },
+        "boardJson": { "type": "string", "maxLength": 2000 },
+        "winningLineJson": { "type": "string", "maxLength": 400 },
+        "winner": { "type": "string", "enum": ["none", "host", "guest", "draw"], "maxLength": 8 },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"], "maxLength": 12 },
+        "moveCount": { "type": "number" },
+        "roundNumber": { "type": "number" },
+        "hostWins": { "type": "number" },
+        "guestWins": { "type": "number" },
+        "draws": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode", "gameId", "hostUid", "hostName", "hostAvatar",
+        "guestUid", "guestName", "guestAvatar",
+        "currentTurn", "startingPlayer", "boardJson", "winningLineJson",
+        "winner", "status", "moveCount", "roundNumber",
+        "hostWins", "guestWins", "draws", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -476,6 +531,10 @@
     "/tournaments/{tournamentId}/entries/{userId}": {
       "schema": { "$ref": "#/entities/TournamentEntry" },
       "description": "Per-user daily tournament bracket entry and live community standings."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Real-time friend challenge rooms accessed by shareable room code (no enumeration)."
     }
   }
 }

@@ -2,12 +2,13 @@ import React, { useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import { GameAudioContext } from '../contexts/AudioContext';
 import { ThemeContext } from '../contexts/ThemeContext';
-import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins, Swords } from 'lucide-react';
+import { Volume2, VolumeX, User, Trophy, LayoutGrid, Flame, LogOut, Coins, Swords, Users } from 'lucide-react';
 
 type HeaderView =
   | 'lobby'
   | 'challenges'
   | 'tournaments'
+  | 'friends'
   | 'profile'
   | 'leaderboard'
   | 'coins'
@@ -93,7 +94,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
         {/* Daily Tournaments Nav item */}
         <button
           onClick={() => setView('tournaments')}
-          className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+          className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             currentView === 'tournaments'
               ? 'bg-[var(--theme-accent-glow)] text-[var(--theme-accent-hover)] border border-[var(--theme-accent-primary)] font-bold'
               : 'hover:bg-black/10 dark:hover:bg-white/10 opacity-80 hover:opacity-100'
@@ -102,6 +103,20 @@ export const Header: React.FC<HeaderProps> = ({ currentView, setView }) => {
         >
           <Swords className="w-3.5 h-3.5" />
           <span className="hidden md:inline">Cups</span>
+        </button>
+
+        {/* Friend Challenges Nav item */}
+        <button
+          onClick={() => setView('friends')}
+          className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            currentView === 'friends'
+              ? 'bg-[var(--theme-accent-glow)] text-[var(--theme-accent-hover)] border border-[var(--theme-accent-primary)] font-bold'
+              : 'hover:bg-black/10 dark:hover:bg-white/10 opacity-80 hover:opacity-100'
+          }`}
+          title="Play Tic-Tac-Toe & Connect Four live with a friend"
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">Friends</span>
         </button>
 
         {/* Coins Balance Button */}

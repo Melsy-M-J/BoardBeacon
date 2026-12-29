@@ -82,6 +82,7 @@ export interface ActiveTournamentMatch {
   roundLabel: string;
   opponent: BracketParticipant;
   difficulty: AIDifficulty;
+  boosted?: boolean;
 }
 
 export interface TournamentMatchOutcome {

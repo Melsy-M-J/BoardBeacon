@@ -3,6 +3,7 @@ export * from './types/recorder';
 export * from './types/challenges';
 export * from './types/theme';
 export * from './types/tournaments';
+export * from './types/multiplayer';
 import { Badge } from './types/challenges';
 import { ThemeId } from './types/theme';
 
@@ -72,7 +73,7 @@ export interface CoinTransaction {
   type: 'credit' | 'debit';
   amount: number;
   reason: string;
-  category: 'challenge' | 'badge' | 'archive_unlock' | 'referral' | 'tournament';
+  category: 'challenge' | 'badge' | 'archive_unlock' | 'referral' | 'tournament' | 'shop_purchase';
   timestamp: number;
 }
 
@@ -142,5 +143,10 @@ export interface UserProfile {
   stats: Record<GameId, UserStats>;
   globalStats: UserStats;
   recentGames: MatchHistoryEntry[];
+  ownedThemes?: ThemeId[];
+  ownedAvatars?: string[];
+  streakFreezes?: number;
+  hintTokens?: number;
+  tournamentBoosts?: number;
 }
 

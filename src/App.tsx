@@ -21,6 +21,8 @@ import XpHistoryPage from './components/XpHistoryPage';
 import ChallengesHub from './components/challenges/ChallengesHub';
 import DailyChallengeView from './components/challenges/DailyChallengeView';
 import TournamentsHub from './components/tournaments/TournamentsHub';
+import FriendChallengeHub from './components/multiplayer/FriendChallengeHub';
+import { captureRoomCodeFromUrl } from './services/multiplayerService';
 import AuthModal from './components/auth/AuthModal';
 import AuthPage from './components/auth/AuthPage';
 import ConfirmationModal from './components/ConfirmationModal';
@@ -45,6 +47,7 @@ type View =
   | 'lobby'
   | 'challenges'
   | 'tournaments'
+  | 'friends'
   | 'profile'
   | 'leaderboard'
   | 'coins'
@@ -69,9 +72,19 @@ const AppContent: React.FC = () => {
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
   const [selectedChallenge, setSelectedChallenge] = useState<DailyChallenge | null>(null);
   const [currentView, setCurrentView] = useState<View>('lobby');
+  const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(() =>
+    captureRoomCodeFromUrl()
+  );
+  const [profileInitialTab, setProfileInitialTab] = useState<'profile' | 'stats' | 'badges' | 'settings'>('profile');
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(
     user.aiDifficulty || 'Medium'
   );
+
+  useEffect(() => {
+    if (authStatus === 'authorized' && pendingRoomCode) {
+      setCurrentView('friends');
+    }
+  }, [authStatus, pendingRoomCode]);
 
   useEffect(() => {
     if (user.aiDifficulty) {
@@ -398,6 +411,7 @@ const AppContent: React.FC = () => {
             onDeleteRequest={() => setDeleteModalOpen(true)}
             onOpenCoins={() => setCurrentView('coins')}
             onOpenMatches={() => setCurrentView('matches')}
+            initialTab={profileInitialTab}
           />
         );
       case 'coins':
@@ -412,6 +426,14 @@ const AppContent: React.FC = () => {
           <MatchHistoryPage
             onBack={() => setCurrentView('lobby')}
             onSelectGame={handleSelectGame}
+          />
+        );
+      case 'friends':
+        return (
+          <FriendChallengeHub
+            onBackToLobby={handleBackToLobby}
+            initialRoomCode={pendingRoomCode}
+            onClearInitialRoom={() => setPendingRoomCode(null)}
           />
         );
       case 'tournaments':
@@ -432,6 +454,7 @@ const AppContent: React.FC = () => {
             onSelectGame={handleSelectGame}
             onOpenChallenges={() => setCurrentView('challenges')}
             onOpenTournaments={() => setCurrentView('tournaments')}
+            onOpenFriends={() => setCurrentView('friends')}
             onSelectChallenge={handleSelectChallenge}
             onOpenMatches={() => setCurrentView('matches')}
             aiDifficulty={aiDifficulty}
@@ -464,6 +487,7 @@ const AppContent: React.FC = () => {
           clearActiveTournamentMatch();
           setSelectedGameId(null);
           setSelectedChallenge(null);
+          if (v === 'profile') setProfileInitialTab('profile');
           setCurrentView(v);
         }}
       />

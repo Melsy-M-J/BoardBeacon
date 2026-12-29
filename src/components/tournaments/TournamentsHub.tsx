@@ -49,6 +49,7 @@ export const TournamentsHub: React.FC<TournamentsHubProps> = ({
   const [loadingEntries, setLoadingEntries] = useState<boolean>(true);
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [useBoost, setUseBoost] = useState<boolean>(false);
   const [resetLabel, setResetLabel] = useState<string>(() => getTimeUntilNextReset());
 
   useEffect(() => {
@@ -168,6 +169,7 @@ export const TournamentsHub: React.FC<TournamentsHubProps> = ({
         roundLabel,
         opponent,
         difficulty: match.difficulty,
+        boosted: useBoost && (user.tournamentBoosts || 0) > 0,
       },
       {
         tournamentId: myEntry.tournamentId,
@@ -485,20 +487,38 @@ export const TournamentsHub: React.FC<TournamentsHubProps> = ({
                 <span>{isJoining ? 'Joining...' : 'Enter Bracket'}</span>
               </button>
             ) : nextMatch && myEntry.status === 'active' ? (
-              <button
-                type="button"
-                onClick={() => handlePlayBracketMatch(nextMatch)}
-                style={{
-                  backgroundColor: 'var(--theme-accent-primary)',
-                  color: '#020617',
-                }}
-                className="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>
-                  Play {getRoundLabel(nextMatch.round, myBracket?.totalRounds || 2)}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(user.tournamentBoosts || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUseBoost((prev) => !prev)}
+                    className={`px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      useBoost
+                        ? 'border-yellow-400 bg-yellow-500/15 text-yellow-300'
+                        : 'border-[var(--theme-border-hairline)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]'
+                    }`}
+                    title="Adds +50% coins if you win this match (consumes 1 boost on win)"
+                  >
+                    {useBoost
+                      ? `Boost On (+50%) · ${user.tournamentBoosts}`
+                      : `Use Boost (${user.tournamentBoosts})`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handlePlayBracketMatch(nextMatch)}
+                  style={{
+                    backgroundColor: 'var(--theme-accent-primary)',
+                    color: '#020617',
+                  }}
+                  className="px-5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>
+                    Play {getRoundLabel(nextMatch.round, myBracket?.totalRounds || 2)}
+                  </span>
+                </button>
+              </div>
             ) : (
               <div className="px-4 py-2 rounded-xl border border-[var(--theme-border-hairline)] text-xs font-semibold text-[var(--theme-text-primary)] flex items-center gap-2 whitespace-nowrap">
                 {myEntry.status === 'champion' ? (

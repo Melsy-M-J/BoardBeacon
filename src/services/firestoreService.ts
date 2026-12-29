@@ -37,6 +37,9 @@ const VALID_THEMES: ThemeId[] = [
   'minimalist-paper',
   'walnut-woodcraft',
   'emerald-casino',
+  'obsidian-gold',
+  'arctic-frost',
+  'sakura-dusk',
 ];
 
 const VALID_DIFFICULTIES: AIDifficulty[] = ['Easy', 'Medium', 'Hard', 'Impossible'];
@@ -70,7 +73,15 @@ const REQUIRED_PROGRESS_KEYS = [
   'updatedAt',
 ] as const;
 
-const ALLOWED_PROGRESS_KEYS = new Set<string>([...REQUIRED_PROGRESS_KEYS, 'lastLoginBonus']);
+const ALLOWED_PROGRESS_KEYS = new Set<string>([
+  ...REQUIRED_PROGRESS_KEYS,
+  'lastLoginBonus',
+  'ownedThemes',
+  'ownedAvatars',
+  'streakFreezes',
+  'hintTokens',
+  'tournamentBoosts',
+]);
 
 const REQUIRED_LEADERBOARD_KEYS = [
   'uid',
@@ -107,7 +118,15 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
     'completedChallengeIds', 'unlockedChallengeIds', 'coinTransactions', 'xpTransactions',
     'seenGuideIds', 'unlockedBadges', 'stats', 'globalStats', 'recentGames', 'updatedAt',
   ];
-  const allowed = new Set([...req, 'lastLoginBonus']);
+  const allowed = new Set([
+    ...req,
+    'lastLoginBonus',
+    'ownedThemes',
+    'ownedAvatars',
+    'streakFreezes',
+    'hintTokens',
+    'tournamentBoosts',
+  ]);
   const keys = Object.keys(data);
   const missing = req.filter((k) => !(k in data));
   const extra = keys.filter((k) => !allowed.has(k));
@@ -175,7 +194,7 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
       typeof c.reason !== 'string' ||
       c.reason.length < 1 ||
       c.reason.length > 200 ||
-      !['challenge', 'badge', 'archive_unlock', 'referral', 'tournament'].includes(String(c.category)) ||
+      !['challenge', 'badge', 'archive_unlock', 'referral', 'tournament', 'shop_purchase'].includes(String(c.category)) ||
       typeof c.timestamp !== 'number' ||
       !Number.isFinite(c.timestamp) ||
       c.timestamp <= 0
@@ -330,7 +349,8 @@ function sanitizeCoinTransaction(tx: Partial<CoinTransaction>): CoinTransaction 
     tx.category === 'badge' ||
     tx.category === 'archive_unlock' ||
     tx.category === 'referral' ||
-    tx.category === 'tournament'
+    tx.category === 'tournament' ||
+    tx.category === 'shop_purchase'
       ? tx.category
       : 'challenge';
   return {
@@ -423,6 +443,11 @@ export function buildDefaultUserProfile(
     globalStats: { ...DEFAULT_STATS },
     stats: sanitizeAllGameStats(),
     recentGames: [],
+    ownedThemes: [],
+    ownedAvatars: [],
+    streakFreezes: 0,
+    hintTokens: 0,
+    tournamentBoosts: 0,
   };
 }
 
@@ -480,6 +505,17 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
       streakDay: Math.max(0, Number(profile.lastLoginBonus.streakDay) || 0),
     };
   }
+
+  payload.ownedThemes = (profile.ownedThemes || [])
+    .filter((t) => VALID_THEMES.includes(t))
+    .slice(0, 20);
+  payload.ownedAvatars = (profile.ownedAvatars || [])
+    .map((a) => String(a).trim().slice(0, 16))
+    .filter(Boolean)
+    .slice(0, 30);
+  payload.streakFreezes = Math.max(0, Math.min(999, Math.round(Number(profile.streakFreezes) || 0)));
+  payload.hintTokens = Math.max(0, Math.min(999, Math.round(Number(profile.hintTokens) || 0)));
+  payload.tournamentBoosts = Math.max(0, Math.min(999, Math.round(Number(profile.tournamentBoosts) || 0)));
 
   return payload;
 }
@@ -549,6 +585,15 @@ function hydrateProfileFromDoc(
     stats: sanitizeAllGameStats(data.stats),
     globalStats: sanitizeStatsMap(data.globalStats),
     recentGames: Array.isArray(data.recentGames) ? data.recentGames : [],
+    ownedThemes: Array.isArray(data.ownedThemes)
+      ? data.ownedThemes.filter((t: unknown) => VALID_THEMES.includes(t as ThemeId)).slice(0, 20)
+      : [],
+    ownedAvatars: Array.isArray(data.ownedAvatars)
+      ? data.ownedAvatars.map((a: unknown) => String(a).trim().slice(0, 16)).filter(Boolean).slice(0, 30)
+      : [],
+    streakFreezes: Math.max(0, Math.min(999, Math.round(Number(data.streakFreezes) || 0))),
+    hintTokens: Math.max(0, Math.min(999, Math.round(Number(data.hintTokens) || 0))),
+    tournamentBoosts: Math.max(0, Math.min(999, Math.round(Number(data.tournamentBoosts) || 0))),
   };
 }
 
@@ -925,6 +970,15 @@ function buildMergedProfileForPreferences(
     recentGames: Array.isArray(existingData.recentGames)
       ? (existingData.recentGames as UserProfile['recentGames'])
       : base.recentGames || [],
+    ownedThemes: Array.isArray(existingData.ownedThemes)
+      ? (existingData.ownedThemes as ThemeId[])
+      : base.ownedThemes || [],
+    ownedAvatars: Array.isArray(existingData.ownedAvatars)
+      ? (existingData.ownedAvatars as string[])
+      : base.ownedAvatars || [],
+    streakFreezes: Math.max(0, Math.min(999, Math.round(Number(existingData.streakFreezes ?? base.streakFreezes) || 0))),
+    hintTokens: Math.max(0, Math.min(999, Math.round(Number(existingData.hintTokens ?? base.hintTokens) || 0))),
+    tournamentBoosts: Math.max(0, Math.min(999, Math.round(Number(existingData.tournamentBoosts ?? base.tournamentBoosts) || 0))),
   };
 }
 
