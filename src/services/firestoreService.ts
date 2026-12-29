@@ -266,6 +266,26 @@ function diagnoseProgressPayloadForRules(uid: string, data: Record<string, unkno
   ) {
     fails.push('globalStats');
   }
+  if ('ownedThemes' in data) {
+    const ot = data.ownedThemes;
+    if (!Array.isArray(ot) || ot.length > 20 || (ot.length > 0 && (typeof ot[0] !== 'string' || ot[0].length > 32))) {
+      fails.push('ownedThemes');
+    }
+  }
+  if ('ownedAvatars' in data) {
+    const oa = data.ownedAvatars;
+    if (!Array.isArray(oa) || oa.length > 30 || (oa.length > 0 && (typeof oa[0] !== 'string' || oa[0].length > 16))) {
+      fails.push('ownedAvatars');
+    }
+  }
+  for (const sf of ['streakFreezes', 'hintTokens', 'tournamentBoosts'] as const) {
+    if (sf in data) {
+      const v = data[sf];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 999) {
+        fails.push(`${sf}(${String(v)})`);
+      }
+    }
+  }
   return fails;
 }
 
@@ -1298,6 +1318,11 @@ export async function saveUserProgress(uid: string, profile: UserProfile): Promi
     stats: fullPayload.stats,
     globalStats: fullPayload.globalStats,
     recentGames: fullPayload.recentGames,
+    ownedThemes: fullPayload.ownedThemes,
+    ownedAvatars: fullPayload.ownedAvatars,
+    streakFreezes: fullPayload.streakFreezes,
+    hintTokens: fullPayload.hintTokens,
+    tournamentBoosts: fullPayload.tournamentBoosts,
     updatedAt: serverTimestamp(),
   };
   if (fullPayload.lastLoginBonus) {
@@ -1403,6 +1428,11 @@ export async function recordMatchToDatabase(
     stats: fullPayload.stats,
     globalStats: fullPayload.globalStats,
     recentGames: fullPayload.recentGames,
+    ownedThemes: fullPayload.ownedThemes,
+    ownedAvatars: fullPayload.ownedAvatars,
+    streakFreezes: fullPayload.streakFreezes,
+    hintTokens: fullPayload.hintTokens,
+    tournamentBoosts: fullPayload.tournamentBoosts,
     updatedAt: serverTimestamp(),
   };
   if (fullPayload.lastLoginBonus) {
@@ -1517,6 +1547,11 @@ export async function resetUserProgressInDatabase(
       theme: fullPayload.theme,
       soundEnabled: fullPayload.soundEnabled,
       aiDifficulty: fullPayload.aiDifficulty,
+      ownedThemes: fullPayload.ownedThemes,
+      ownedAvatars: fullPayload.ownedAvatars,
+      streakFreezes: fullPayload.streakFreezes,
+      hintTokens: fullPayload.hintTokens,
+      tournamentBoosts: fullPayload.tournamentBoosts,
       updatedAt: serverTimestamp(),
     };
     if (fullPayload.lastLoginBonus) {

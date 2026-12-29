@@ -193,6 +193,44 @@ service cloud.firestore {
         && isValidUserProgress(data, userId);
     }
 
+    function isValidUserProgressUpdate(data, prev, userId) {
+      let affected = data.diff(prev).affectedKeys();
+      return data.uid == userId
+        && data.uid == request.auth.uid
+        && data.uid == prev.uid
+        && (!('username' in affected) || (data.username is string && data.username.size() >= 1 && data.username.size() <= 32))
+        && (!('avatar' in affected) || (data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 16))
+        && (!('soundEnabled' in affected) || data.soundEnabled is bool)
+        && (!('theme' in affected) || data.theme in ['classic-midnight', 'neon-cyberpunk', 'minimalist-paper', 'walnut-woodcraft', 'emerald-casino', 'obsidian-gold', 'arctic-frost', 'sakura-dusk'])
+        && (!('aiDifficulty' in affected) || data.aiDifficulty in ['Easy', 'Medium', 'Hard', 'Impossible'])
+        && (!('points' in affected) || (data.points is number && data.points >= 0))
+        && (!('coins' in affected) || (data.coins is number && data.coins >= 0))
+        && (!('dailyStreak' in affected) || (data.dailyStreak is number && data.dailyStreak >= 0))
+        && (!('bestDailyStreak' in affected) || (data.bestDailyStreak is number && data.bestDailyStreak >= 0))
+        && (!('lastChallengeDate' in affected) || (data.lastChallengeDate is string && data.lastChallengeDate.size() <= 20))
+        && (!('streakActivityDates' in affected) || (data.streakActivityDates is list && data.streakActivityDates.size() <= 365 && (data.streakActivityDates.size() == 0 || (data.streakActivityDates[0] is string && data.streakActivityDates[0].size() <= 20))))
+        && (!('loginStreak' in affected) || (data.loginStreak is number && data.loginStreak >= 0))
+        && (!('bestLoginStreak' in affected) || (data.bestLoginStreak is number && data.bestLoginStreak >= 0))
+        && (!('lastLoginDate' in affected) || (data.lastLoginDate is string && data.lastLoginDate.size() <= 20))
+        && (!('totalLoginDays' in affected) || (data.totalLoginDays is number && data.totalLoginDays >= 0))
+        && (!('lastLoginBonus' in affected) || !('lastLoginBonus' in data) || isValidLoginBonus(data.lastLoginBonus))
+        && (!('completedChallengeIds' in affected) || (data.completedChallengeIds is list && data.completedChallengeIds.size() <= 500 && (data.completedChallengeIds.size() == 0 || (data.completedChallengeIds[0] is string && data.completedChallengeIds[0].size() <= 128))))
+        && (!('unlockedChallengeIds' in affected) || (data.unlockedChallengeIds is list && data.unlockedChallengeIds.size() <= 500 && (data.unlockedChallengeIds.size() == 0 || (data.unlockedChallengeIds[0] is string && data.unlockedChallengeIds[0].size() <= 128))))
+        && (!('coinTransactions' in affected) || (data.coinTransactions is list && data.coinTransactions.size() <= 200 && (data.coinTransactions.size() == 0 || isValidCoinTransaction(data.coinTransactions[0]))))
+        && (!('xpTransactions' in affected) || (data.xpTransactions is list && data.xpTransactions.size() <= 200 && (data.xpTransactions.size() == 0 || isValidXpTransaction(data.xpTransactions[0]))))
+        && (!('seenGuideIds' in affected) || (data.seenGuideIds is list && data.seenGuideIds.size() <= 30 && (data.seenGuideIds.size() == 0 || (data.seenGuideIds[0] is string && data.seenGuideIds[0].size() <= 64))))
+        && (!('unlockedBadges' in affected) || (data.unlockedBadges is list && data.unlockedBadges.size() <= 100 && (data.unlockedBadges.size() == 0 || isValidUnlockedBadge(data.unlockedBadges[0]))))
+        && (!('stats' in affected) || (data.stats is map && data.stats.keys().size() <= 15))
+        && (!('globalStats' in affected) || isValidStatsMap(data.globalStats))
+        && (!('recentGames' in affected) || (data.recentGames is list && data.recentGames.size() <= 20 && (data.recentGames.size() == 0 || isValidRecentGame(data.recentGames[0]))))
+        && (!('ownedThemes' in affected) || !('ownedThemes' in data) || (data.ownedThemes is list && data.ownedThemes.size() <= 20 && (data.ownedThemes.size() == 0 || (data.ownedThemes[0] is string && data.ownedThemes[0].size() <= 32))))
+        && (!('ownedAvatars' in affected) || !('ownedAvatars' in data) || (data.ownedAvatars is list && data.ownedAvatars.size() <= 30 && (data.ownedAvatars.size() == 0 || (data.ownedAvatars[0] is string && data.ownedAvatars[0].size() <= 16))))
+        && (!('streakFreezes' in affected) || !('streakFreezes' in data) || (data.streakFreezes is number && data.streakFreezes >= 0 && data.streakFreezes <= 999))
+        && (!('hintTokens' in affected) || !('hintTokens' in data) || (data.hintTokens is number && data.hintTokens >= 0 && data.hintTokens <= 999))
+        && (!('tournamentBoosts' in affected) || !('tournamentBoosts' in data) || (data.tournamentBoosts is number && data.tournamentBoosts >= 0 && data.tournamentBoosts <= 999))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidMatchRecord(data, userId, matchId) {
       return data.keys().hasAll([
           'id', 'uid', 'gameId', 'gameName', 'result', 'turns',
@@ -403,7 +441,7 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && docId == 'state'
           && isVerifiedOwner(userId)
-          && isValidUserProgress(incoming(), userId)
+          && isValidUserProgressUpdate(incoming(), existing(), userId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && hasValidParentUser(userId)
