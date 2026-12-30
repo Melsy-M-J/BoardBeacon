@@ -61,6 +61,8 @@ import {
 } from '../services/referralService';
 import {
   evaluateTournamentBadges,
+  findActiveUserMatch,
+  getRoundLabel,
   getTournamentChampionshipCount,
   parseBracketJson,
   resolveBracketMatch,
@@ -121,11 +123,14 @@ function normalizeBrokenDailyStreak(profile: UserProfile): {
   }
 
   if (isLegacyUnplayedStreak || isMissedDayStreak) {
+    const nextBestDailyStreak = Math.max(profile.bestDailyStreak || 0, profile.dailyStreak || 0);
     return {
       updatedProfile: {
         ...profile,
-        bestDailyStreak: Math.max(profile.bestDailyStreak || 0, profile.dailyStreak || 0),
+        bestDailyStreak: nextBestDailyStreak,
         dailyStreak: 0,
+        loginStreak: 0,
+        bestLoginStreak: nextBestDailyStreak,
       },
       changed: true,
     };
@@ -196,14 +201,14 @@ function applyDailyLoginCheck(
     return { updatedProfile: profile, changed: false };
   }
 
-  const yesterday = getYesterdayDateString();
-  const isConsecutive = profile.lastLoginDate === yesterday;
-  const nextStreak = isConsecutive ? (profile.loginStreak || 0) + 1 : 1;
-  const bonusAwarded = getLoginBonusForStreak(nextStreak);
+  const unifiedStreak = Math.max(0, profile.dailyStreak || 0);
+  const unifiedBestStreak = Math.max(profile.bestDailyStreak || 0, unifiedStreak);
+  const bonusDay = Math.max(1, unifiedStreak);
+  const bonusAwarded = getLoginBonusForStreak(bonusDay);
 
   const loginXpEntry = buildXpTransaction({
     amount: bonusAwarded,
-    reason: `Daily Login Streak Bonus (Day ${nextStreak})`,
+    reason: `Daily Login Bonus (Streak Day ${bonusDay})`,
     category: 'daily_login',
     timestamp: Date.now(),
   });
@@ -212,14 +217,16 @@ function applyDailyLoginCheck(
     ...profile,
     points: (profile.points || 0) + bonusAwarded,
     xpTransactions: appendXpTransactions(profile.xpTransactions, [loginXpEntry]),
-    loginStreak: nextStreak,
-    bestLoginStreak: Math.max(profile.bestLoginStreak || 1, nextStreak),
+    dailyStreak: unifiedStreak,
+    bestDailyStreak: unifiedBestStreak,
+    loginStreak: unifiedStreak,
+    bestLoginStreak: unifiedBestStreak,
     lastLoginDate: today,
     totalLoginDays: (profile.totalLoginDays || 0) + 1,
     lastLoginBonus: {
       date: today,
       pointsAwarded: bonusAwarded,
-      streakDay: nextStreak,
+      streakDay: bonusDay,
     },
   };
 
@@ -1292,10 +1299,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             bracketJson: JSON.stringify(resolution.updatedBracket),
           };
 
+          const nextBracketMatch =
+            !resolution.isChampion && (result === 'win' || result === 'draw')
+              ? findActiveUserMatch(resolution.updatedBracket)
+              : null;
+          const nextOpponent =
+            nextBracketMatch && nextBracketMatch.playerA && nextBracketMatch.playerB
+              ? nextBracketMatch.playerA.isUser
+                ? nextBracketMatch.playerB
+                : nextBracketMatch.playerA
+              : null;
+          const nextMatch: ActiveTournamentMatch | null =
+            nextBracketMatch && nextOpponent
+              ? {
+                  tournament: activeTour.tournament,
+                  mode: activeTour.mode,
+                  matchId: nextBracketMatch.id,
+                  round: nextBracketMatch.round,
+                  roundLabel: getRoundLabel(
+                    nextBracketMatch.round,
+                    resolution.updatedBracket.totalRounds
+                  ),
+                  opponent: nextOpponent,
+                  difficulty: nextBracketMatch.difficulty,
+                  boosted: false,
+                }
+              : null;
+
           activeTournamentMatchRef.current = null;
           activeTournamentEntryRef.current = null;
           setActiveTournamentMatch(null);
           setLastTournamentOutcome({
+            gameId: activeTour.tournament.gameId,
             tournamentTitle: activeTour.tournament.title,
             roundLabel: activeTour.roundLabel,
             opponentName: activeTour.opponent.name,
@@ -1306,6 +1341,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             tournamentStatus: resolution.status,
             nextRoundLabel: resolution.nextRoundLabel,
             isChampion: resolution.isChampion,
+            nextMatch,
+            updatedEntry: nextMatch ? updatedEntry : null,
           });
 
           if (firebaseUser?.uid && firebaseUser.emailVerified) {
@@ -1449,7 +1486,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         points: updatedPoints,
         coins: (prev.coins || 0) + coinsAwarded,
         dailyStreak: newStreak,
-        bestDailyStreak: Math.max(prev.bestDailyStreak || 0, prev.dailyStreak || 0, newStreak),
+        bestDailyStreak: nextBestDailyStreak,
+        loginStreak: newStreak,
+        bestLoginStreak: nextBestDailyStreak,
         lastChallengeDate: nextLastChallengeDate,
         streakActivityDates: nextStreakDates,
         completedChallengeIds: [...prev.completedChallengeIds, challenge.id],

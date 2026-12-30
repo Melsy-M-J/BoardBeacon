@@ -86,6 +86,7 @@ export interface ActiveTournamentMatch {
 }
 
 export interface TournamentMatchOutcome {
+  gameId?: GameId;
   tournamentTitle: string;
   roundLabel: string;
   opponentName: string;
@@ -96,4 +97,6 @@ export interface TournamentMatchOutcome {
   tournamentStatus: TournamentStatus;
   nextRoundLabel?: string;
   isChampion: boolean;
+  nextMatch?: ActiveTournamentMatch | null;
+  updatedEntry?: Omit<TournamentEntryDoc, 'uid' | 'createdAt' | 'updatedAt'> | null;
 }

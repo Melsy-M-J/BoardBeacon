@@ -65,8 +65,10 @@ const AppContent: React.FC = () => {
     referralNotice,
     clearReferralNotice,
     activeTournamentMatch,
+    startTournamentMatch,
     clearActiveTournamentMatch,
     lastTournamentOutcome,
+    clearLastTournamentOutcome,
   } = useContext(AuthContext);
 
   const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
@@ -76,6 +78,7 @@ const AppContent: React.FC = () => {
     captureRoomCodeFromUrl()
   );
   const [profileInitialTab, setProfileInitialTab] = useState<'profile' | 'stats' | 'badges' | 'settings'>('profile');
+  const [tourMatchRemountKey, setTourMatchRemountKey] = useState(0);
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(
     user.aiDifficulty || 'Medium'
   );
@@ -253,6 +256,8 @@ const AppContent: React.FC = () => {
   }
 
   const handleSelectGame = (gameId: GameId) => {
+    clearActiveTournamentMatch();
+    clearLastTournamentOutcome();
     setSelectedChallenge(null);
     setSelectedGameId(gameId);
   };
@@ -305,7 +310,11 @@ const AppContent: React.FC = () => {
     if (selectedGame) {
       const isActiveTourGame =
         activeTournamentMatch && activeTournamentMatch.tournament.gameId === selectedGame.id;
-      const isOutcomeForCurrentGame = Boolean(lastTournamentOutcome && currentView === 'tournaments');
+      const isOutcomeForCurrentGame = Boolean(
+        lastTournamentOutcome &&
+          currentView === 'tournaments' &&
+          (!lastTournamentOutcome.gameId || lastTournamentOutcome.gameId === selectedGame.id)
+      );
 
       return (
         <div className="flex flex-col gap-4">
@@ -354,20 +363,43 @@ const AppContent: React.FC = () => {
                   {' '}· +{lastTournamentOutcome?.coinsAwarded ?? 0} coins · +{lastTournamentOutcome?.xpAwarded ?? 0} XP
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleReturnToTournaments}
-                style={{
-                  backgroundColor: 'var(--theme-accent-primary)',
-                  color: '#020617',
-                }}
-                className="px-3.5 py-1.5 rounded-lg font-bold cursor-pointer"
-              >
-                View Updated Bracket
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {lastTournamentOutcome?.result === 'win' &&
+                  !lastTournamentOutcome.isChampion &&
+                  lastTournamentOutcome.nextMatch &&
+                  lastTournamentOutcome.updatedEntry && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        startTournamentMatch(
+                          lastTournamentOutcome.nextMatch!,
+                          lastTournamentOutcome.updatedEntry!
+                        );
+                        setTourMatchRemountKey((k) => k + 1);
+                      }}
+                      style={{
+                        backgroundColor: 'var(--theme-accent-primary)',
+                        color: '#020617',
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg font-bold cursor-pointer"
+                    >
+                      Play Next Round ({lastTournamentOutcome.nextRoundLabel || lastTournamentOutcome.nextMatch.roundLabel})
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={handleReturnToTournaments}
+                  className="px-3.5 py-1.5 rounded-lg border border-[var(--theme-border-hairline)] text-[var(--theme-text-primary)] hover:border-[var(--theme-accent-primary)] font-bold cursor-pointer"
+                >
+                  {lastTournamentOutcome?.isChampion || lastTournamentOutcome?.result === 'loss'
+                    ? 'Other Tournaments'
+                    : 'View Updated Bracket'}
+                </button>
+              </div>
             </div>
           )}
           {React.createElement(selectedGame.component, {
+            key: `${selectedGame.id}-${tourMatchRemountKey}`,
             onBackToLobby:
               isActiveTourGame || isOutcomeForCurrentGame
                 ? handleReturnToTournaments
@@ -485,6 +517,9 @@ const AppContent: React.FC = () => {
         currentView={currentView}
         setView={(v) => {
           clearActiveTournamentMatch();
+          if (v !== 'tournaments') {
+            clearLastTournamentOutcome();
+          }
           setSelectedGameId(null);
           setSelectedChallenge(null);
           if (v === 'profile') setProfileInitialTab('profile');

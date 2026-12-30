@@ -132,7 +132,7 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     targetValue: 3,
     unit: 'days',
     evaluate: (user) => {
-      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      const streak = Math.max(user.bestDailyStreak || 0, user.dailyStreak || 0);
       return {
         current: Math.min(3, streak),
         max: 3,
@@ -151,7 +151,7 @@ export const GAME_ACHIEVEMENTS: GameAchievement[] = [
     targetValue: 7,
     unit: 'days',
     evaluate: (user) => {
-      const streak = Math.max(user.bestLoginStreak || 0, user.loginStreak || 0);
+      const streak = Math.max(user.bestDailyStreak || 0, user.dailyStreak || 0);
       return {
         current: Math.min(7, streak),
         max: 7,

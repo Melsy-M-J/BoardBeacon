@@ -276,13 +276,13 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
 
         <div className="pt-3 lg:pt-0 lg:pl-5 flex flex-col justify-center">
           <span className="text-xs font-medium text-[var(--theme-text-secondary)]">
-            Daily Login Streak
+            Total Active Days
           </span>
           <span className="text-2xl font-bold text-[var(--theme-accent-primary)] font-mono tabular-nums mt-0.5">
-            {user.loginStreak || 0} {(user.loginStreak || 0) === 1 ? 'Day' : 'Days'}
+            {user.totalLoginDays || 0} {(user.totalLoginDays || 0) === 1 ? 'Day' : 'Days'}
           </span>
           <span className="text-[11px] text-[var(--theme-text-secondary)] mt-0.5">
-            Best login: {user.bestLoginStreak || 0}d · {user.totalLoginDays || 0} visits
+            All-time visits · Best streak: {bestDailyStreak}d
           </span>
         </div>
       </div>

@@ -472,6 +472,12 @@ export function buildDefaultUserProfile(
 }
 
 function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
+  const unifiedDailyStreak = Math.max(0, Number(profile.dailyStreak) || 0);
+  const unifiedBestDailyStreak = Math.max(
+    0,
+    Number(profile.bestDailyStreak) || 0,
+    unifiedDailyStreak
+  );
   const payload: Record<string, unknown> = {
     uid,
     username: sanitizeUsername(profile.username, profile.email),
@@ -481,19 +487,15 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
     aiDifficulty: sanitizeDifficulty(profile.aiDifficulty),
     points: Math.max(0, Number(profile.points) || 0),
     coins: Math.max(0, Number(profile.coins) || 0),
-    dailyStreak: Math.max(0, Number(profile.dailyStreak) || 0),
-    bestDailyStreak: Math.max(
-      0,
-      Number(profile.bestDailyStreak) || 0,
-      Number(profile.dailyStreak) || 0
-    ),
+    dailyStreak: unifiedDailyStreak,
+    bestDailyStreak: unifiedBestDailyStreak,
     lastChallengeDate: String(profile.lastChallengeDate || '').slice(0, 20),
     streakActivityDates: (profile.streakActivityDates || [])
       .map((d) => String(d).trim().slice(0, 20))
       .filter(Boolean)
       .slice(0, 365),
-    loginStreak: Math.max(0, Number(profile.loginStreak) || 0),
-    bestLoginStreak: Math.max(0, Number(profile.bestLoginStreak) || 0),
+    loginStreak: unifiedDailyStreak,
+    bestLoginStreak: unifiedBestDailyStreak,
     lastLoginDate: String(profile.lastLoginDate || '').slice(0, 20),
     totalLoginDays: Math.max(0, Number(profile.totalLoginDays) || 0),
     completedChallengeIds: (profile.completedChallengeIds || [])
@@ -584,8 +586,12 @@ function hydrateProfileFromDoc(
     streakActivityDates: Array.isArray(data.streakActivityDates)
       ? data.streakActivityDates.map((d: unknown) => String(d).slice(0, 20)).slice(0, 365)
       : [],
-    loginStreak: Number(data.loginStreak) || 0,
-    bestLoginStreak: Number(data.bestLoginStreak) || 0,
+    loginStreak: data.dailyStreak !== undefined ? Math.max(0, Number(data.dailyStreak) || 0) : 0,
+    bestLoginStreak: Math.max(
+      0,
+      Number(data.bestDailyStreak) || 0,
+      Number(data.dailyStreak) || 0
+    ),
     lastLoginDate: data.lastLoginDate || '',
     totalLoginDays: Number(data.totalLoginDays) || 0,
     ...(data.lastLoginBonus ? { lastLoginBonus: data.lastLoginBonus } : {}),
@@ -958,10 +964,11 @@ function buildMergedProfileForPreferences(
     streakActivityDates: Array.isArray(existingData.streakActivityDates)
       ? existingData.streakActivityDates.map((d: unknown) => String(d).slice(0, 20)).slice(0, 365)
       : base.streakActivityDates || [],
-    loginStreak: Math.max(0, Number(existingData.loginStreak ?? base.loginStreak) || 0),
+    loginStreak: Math.max(0, Number(existingData.dailyStreak ?? base.dailyStreak) || 0),
     bestLoginStreak: Math.max(
       0,
-      Number(existingData.bestLoginStreak ?? base.bestLoginStreak) || 0
+      Number(existingData.bestDailyStreak ?? base.bestDailyStreak) || 0,
+      Number(existingData.dailyStreak ?? base.dailyStreak) || 0
     ),
     lastLoginDate: String(existingData.lastLoginDate ?? base.lastLoginDate ?? ''),
     totalLoginDays: Math.max(0, Number(existingData.totalLoginDays ?? base.totalLoginDays) || 0),

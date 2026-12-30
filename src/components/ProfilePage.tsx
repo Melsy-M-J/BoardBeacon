@@ -235,12 +235,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     [user.ownedAvatars]
   );
 
-  const loginStreak = user.loginStreak || 1;
-  const bestLoginStreak = user.bestLoginStreak || loginStreak;
+  const dailyStreak = Math.max(0, user.dailyStreak ?? 0);
+  const bestDailyStreak = Math.max(user.bestDailyStreak ?? 0, dailyStreak);
   const totalLoginDays = user.totalLoginDays || 1;
   const todaysLoginBonus =
-    user.lastLoginBonus?.pointsAwarded ?? getLoginBonusForStreak(loginStreak);
-  const nextLoginBonus = getLoginBonusForStreak(loginStreak + 1);
+    user.lastLoginBonus?.pointsAwarded ?? getLoginBonusForStreak(Math.max(1, dailyStreak));
+  const nextLoginBonus = getLoginBonusForStreak(Math.max(1, dailyStreak) + 1);
 
   const handleSaveName = () => {
     if (tempName.trim()) {
@@ -701,11 +701,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-bold text-[var(--theme-text-primary)]">
-                      Daily Login Streak · {loginStreak} {loginStreak === 1 ? 'Day' : 'Days'}
+                      Daily Streak · {dailyStreak} {dailyStreak === 1 ? 'Day' : 'Days'}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--theme-text-secondary)] mt-0.5">
-                    Best: <span className="font-semibold text-[var(--theme-text-primary)]">{bestLoginStreak}d</span> · Total visits:{' '}
+                    Best: <span className="font-semibold text-[var(--theme-text-primary)]">{bestDailyStreak}d</span> · Total visits:{' '}
                     <span className="font-semibold text-[var(--theme-text-primary)]">{totalLoginDays}</span>
                   </p>
                 </div>
@@ -719,11 +719,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
               {LOGIN_STREAK_BONUSES.map((bonus, idx) => {
                 const dayNum = idx + 1;
-                const isCompleted = loginStreak >= dayNum;
+                const isCompleted = dailyStreak >= dayNum;
                 const isCurrentDay =
-                  loginStreak >= LOGIN_STREAK_BONUSES.length
+                  dailyStreak >= LOGIN_STREAK_BONUSES.length
                     ? dayNum === LOGIN_STREAK_BONUSES.length
-                    : loginStreak === dayNum;
+                    : dailyStreak === dayNum;
                 return (
                   <div
                     key={dayNum}

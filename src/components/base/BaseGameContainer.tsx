@@ -20,6 +20,7 @@ import {
   Flame,
   Zap,
   HelpCircle,
+  ArrowRight,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MoveRecorderControls } from '../../types/recorder';
@@ -73,8 +74,13 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
     copyTranscriptToClipboard,
   } = recorder;
 
-  const { user, markGuideSeen } = useContext(AuthContext);
+  const { user, markGuideSeen, lastTournamentOutcome, startTournamentMatch } =
+    useContext(AuthContext);
   const gameGuide = gameId ? GAME_GUIDES[gameId as GameId] : undefined;
+  const tournamentOutcome =
+    lastTournamentOutcome && lastTournamentOutcome.gameId === gameId
+      ? lastTournamentOutcome
+      : null;
 
   useEffect(() => {
     if (!gameGuide) return;
@@ -377,18 +383,96 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
               </div>
             </div>
 
-            {/* Action Buttons: Primary Play Again and Secondary Grid with Return to Game Lobby & Copy Log */}
+            {/* Tournament outcome prompt when match belonged to a Daily Tournament */}
+            {tournamentOutcome && (
+              <div className="w-full rounded-2xl bg-[var(--theme-bg-canvas)]/80 border border-[var(--theme-border-hairline)] p-3 text-xs text-[var(--theme-text-secondary)] flex flex-col gap-1">
+                <span className="font-bold text-[var(--theme-text-primary)]">
+                  {tournamentOutcome.tournamentTitle} · {tournamentOutcome.roundLabel}
+                </span>
+                <span>
+                  {tournamentOutcome.isChampion
+                    ? 'You won the tournament! Head to the Tournaments page to try other ongoing brackets.'
+                    : tournamentOutcome.result === 'win' && tournamentOutcome.nextMatch
+                    ? `Next up: ${tournamentOutcome.nextRoundLabel || tournamentOutcome.nextMatch.roundLabel} vs ${tournamentOutcome.nextMatch.opponent.name} (${tournamentOutcome.nextMatch.difficulty}). Ready to play the next round?`
+                    : tournamentOutcome.result === 'draw'
+                    ? `Draw against ${tournamentOutcome.opponentName}. Replay ${tournamentOutcome.roundLabel} to decide who advances.`
+                    : `Knocked out by ${tournamentOutcome.opponentName}. Go to the Tournaments page to try other ongoing tournaments.`}
+                </span>
+                {(tournamentOutcome.coinsAwarded > 0 || tournamentOutcome.xpAwarded > 0) && (
+                  <span className="font-mono text-amber-400 font-semibold">
+                    +{tournamentOutcome.coinsAwarded} coins · +{tournamentOutcome.xpAwarded} XP
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Action Buttons */}
             <div className="w-full flex flex-col gap-2 pt-2">
-              <button
-                onClick={() => {
-                  setShowFinishedModal(false);
-                  onRestartGame();
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Play Again</span>
-              </button>
+              {tournamentOutcome ? (
+                tournamentOutcome.result === 'win' &&
+                !tournamentOutcome.isChampion &&
+                tournamentOutcome.nextMatch &&
+                tournamentOutcome.updatedEntry ? (
+                  <button
+                    onClick={() => {
+                      const nextMatch = tournamentOutcome.nextMatch!;
+                      const nextEntry = tournamentOutcome.updatedEntry!;
+                      setShowFinishedModal(false);
+                      startTournamentMatch(nextMatch, nextEntry);
+                      onRestartGame();
+                    }}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>
+                      Play Next Round ({tournamentOutcome.nextRoundLabel || tournamentOutcome.nextMatch.roundLabel})
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : tournamentOutcome.result === 'draw' &&
+                  tournamentOutcome.nextMatch &&
+                  tournamentOutcome.updatedEntry ? (
+                  <button
+                    onClick={() => {
+                      const replayMatch = tournamentOutcome.nextMatch!;
+                      const replayEntry = tournamentOutcome.updatedEntry!;
+                      setShowFinishedModal(false);
+                      startTournamentMatch(replayMatch, replayEntry);
+                      onRestartGame();
+                    }}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Replay {tournamentOutcome.roundLabel}</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setShowFinishedModal(false);
+                      onBackToLobby();
+                    }}
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>
+                      {tournamentOutcome.isChampion
+                        ? 'View Trophy & Other Tournaments'
+                        : 'Go to Tournaments & Try Others'}
+                    </span>
+                  </button>
+                )
+              ) : (
+                <button
+                  onClick={() => {
+                    setShowFinishedModal(false);
+                    onRestartGame();
+                  }}
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/25 transition-all transform active:scale-98 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
+                </button>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -399,7 +483,7 @@ export const BaseGameContainer: React.FC<BaseGameContainerProps> = ({
                   className="py-2.5 px-3 rounded-xl bg-[var(--theme-bg-canvas)]/80 hover:bg-[var(--theme-bg-canvas)] text-[var(--theme-text-primary)] font-semibold text-xs border border-[var(--theme-border-hairline)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Return to Game Lobby</span>
+                  <span>{tournamentOutcome ? 'Tournaments Page' : 'Return to Game Lobby'}</span>
                 </button>
 
                 <button
