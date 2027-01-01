@@ -67,7 +67,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
       user.globalStats.gamesPlayed > 0
         ? Math.round((user.globalStats.gamesWon / user.globalStats.gamesPlayed) * 100)
         : 0,
-    streak: user.globalStats.bestStreak,
+    streak: Math.max(user.bestDailyStreak ?? 0, user.dailyStreak ?? 0),
     avatar: user.avatar || '🎲',
     points: user.points || 0,
     isCurrent: true,
@@ -108,7 +108,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
           <span className="col-span-5">Player</span>
           <span className="col-span-2 text-center">Wins</span>
           <span className="col-span-2 text-center">Win Rate</span>
-          <span className="col-span-2 text-right" title="Best match win streak">Best Streak</span>
+          <span
+            className="col-span-2 text-right"
+            title="Best daily win streak (win at least 1 game per day in Lobby, Daily Challenge, or Tournament)"
+          >
+            Best Streak
+          </span>
         </div>
 
         {loading ? (
@@ -170,7 +175,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ onBack }) => {
 
                 <div
                   className="col-span-2 text-right font-mono text-amber-400 flex items-center justify-end gap-1"
-                  title={`Best match win streak: ${p.streak}`}
+                  title={`Best daily win streak: ${p.streak} ${p.streak === 1 ? 'day' : 'days'}`}
                 >
                   <Flame className="w-3.5 h-3.5" />
                   <span>{p.streak}</span>

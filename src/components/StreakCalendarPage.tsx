@@ -245,7 +245,7 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
               {dailyStreak} {dailyStreak === 1 ? 'Day' : 'Days'}
             </span>
             <span className="text-[11px] text-[var(--theme-text-secondary)] block mt-0.5">
-              {isTodayCompleted ? 'Today secured' : 'Solve today to extend'}
+              {isTodayCompleted ? 'Today secured' : 'Win a game today to extend'}
             </span>
           </div>
         </div>
@@ -258,7 +258,7 @@ export const StreakCalendarPage: React.FC<StreakCalendarPageProps> = ({
             {bestDailyStreak} {bestDailyStreak === 1 ? 'Day' : 'Days'}
           </span>
           <span className="text-[11px] text-[var(--theme-text-secondary)] mt-0.5">
-            All-time consecutive puzzle record
+            All-time consecutive winning day record
           </span>
         </div>
 

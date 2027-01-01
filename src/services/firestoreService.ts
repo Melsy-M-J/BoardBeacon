@@ -543,6 +543,11 @@ function buildProgressFirestorePayload(uid: string, profile: UserProfile) {
 }
 
 function buildLeaderboardPayload(uid: string, profile: UserProfile) {
+  const bestDailyStreak = Math.max(
+    0,
+    Number(profile.bestDailyStreak) || 0,
+    Number(profile.dailyStreak) || 0
+  );
   return {
     uid,
     username: sanitizeUsername(profile.username, profile.email),
@@ -550,7 +555,7 @@ function buildLeaderboardPayload(uid: string, profile: UserProfile) {
     points: Math.max(0, Number(profile.points) || 0),
     gamesPlayed: Math.max(0, Number(profile.globalStats?.gamesPlayed) || 0),
     gamesWon: Math.max(0, Number(profile.globalStats?.gamesWon) || 0),
-    bestStreak: Math.max(0, Number(profile.globalStats?.bestStreak) || 0),
+    bestStreak: bestDailyStreak,
     isPublic: true,
     updatedAt: serverTimestamp(),
   };

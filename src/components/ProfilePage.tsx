@@ -611,26 +611,26 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 </button>
                 <div
                   className="bg-[var(--theme-bg-canvas)]/70 p-2.5 rounded-xl border border-[var(--theme-border-hairline)] text-center"
-                  title="Best match win streak (matches Leaderboard)"
+                  title="Best daily win streak (matches Leaderboard)"
                 >
                   <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] block">
                     Best Streak
                   </span>
                   <span className="text-lg font-bold text-amber-400 font-mono tabular-nums flex items-center justify-center gap-1">
                     <Flame className="w-4 h-4" />
-                    {user.globalStats.bestStreak ?? 0}
+                    {bestDailyStreak}d
                   </span>
                 </div>
                 <div
                   className="bg-[var(--theme-bg-canvas)]/70 p-2.5 rounded-xl border border-[var(--theme-border-hairline)] text-center"
-                  title="Consecutive days solving the Daily Challenge"
+                  title="Consecutive days winning at least 1 game (Lobby, Daily Challenge, or Tournament)"
                 >
                   <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] block">
                     Daily Streak
                   </span>
                   <span className="text-lg font-bold text-orange-400 font-mono tabular-nums flex items-center justify-center gap-1">
                     <Flame className="w-4 h-4 fill-current" />
-                    {user.dailyStreak ?? 0}d
+                    {dailyStreak}d
                   </span>
                 </div>
                 <div className="bg-[var(--theme-bg-canvas)]/70 p-2.5 rounded-xl border border-[var(--theme-border-hairline)] text-center">

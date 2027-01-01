@@ -1136,6 +1136,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : gStats.bestStreak,
       };
 
+      let nextDailyStreak = Math.max(0, prev.dailyStreak || 0);
+      let nextBestDailyStreak = Math.max(prev.bestDailyStreak || 0, nextDailyStreak);
+      let nextLastChallengeDate = prev.lastChallengeDate || '';
+      let nextStreakDates = prev.streakActivityDates || [];
+      let didExtendDailyStreak = false;
+
+      if (won) {
+        const today = getTodayDateString();
+        const yesterday = getYesterdayDateString();
+        if (prev.lastChallengeDate !== today) {
+          nextDailyStreak = prev.lastChallengeDate === yesterday ? nextDailyStreak + 1 : 1;
+          nextBestDailyStreak = Math.max(nextBestDailyStreak, nextDailyStreak);
+          nextLastChallengeDate = today;
+          nextStreakDates = Array.from(new Set([today, ...nextStreakDates]))
+            .sort((a, b) => b.localeCompare(a))
+            .slice(0, 365);
+          didExtendDailyStreak = true;
+        }
+      }
+
       const newRecentGame = {
         id: `match_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         gameId,
@@ -1150,6 +1170,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const updatedUser: UserProfile = {
         ...prev,
+        dailyStreak: nextDailyStreak,
+        bestDailyStreak: nextBestDailyStreak,
+        loginStreak: nextDailyStreak,
+        bestLoginStreak: nextBestDailyStreak,
+        lastChallengeDate: nextLastChallengeDate,
+        streakActivityDates: nextStreakDates,
         globalStats: newGlobalStats,
         stats: {
           ...prev.stats,
@@ -1159,9 +1185,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       const { newBadgesToUnlock } = evaluateAllAchievements(updatedUser);
-      if (newBadgesToUnlock.length > 0) {
+      const existingBadgeIds = new Set<string>(
+        (updatedUser.unlockedBadges || []).map((b) => b.id)
+      );
+      newBadgesToUnlock.forEach((b) => existingBadgeIds.add(b.id));
+      const streakMilestoneBadges = didExtendDailyStreak
+        ? evaluateChallengeMilestoneBadges({
+            completedCount: updatedUser.completedChallengeIds?.length || 0,
+            dailyStreak: nextDailyStreak,
+            bestDailyStreak: nextBestDailyStreak,
+            points: updatedUser.points || 0,
+            existingBadgeIds,
+          })
+        : [];
+      const combinedNewBadges = [...newBadgesToUnlock, ...streakMilestoneBadges];
+
+      if (combinedNewBadges.length > 0) {
         const now = Date.now();
-        const badgeTransactions = newBadgesToUnlock.map((badge, idx) =>
+        const badgeTransactions = combinedNewBadges.map((badge, idx) =>
           buildCoinTransaction({
             type: 'credit',
             amount: BADGE_EARNED_COINS,
@@ -1170,9 +1211,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             timestamp: now + idx,
           })
         );
-        updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...newBadgesToUnlock];
+        updatedUser.unlockedBadges = [...updatedUser.unlockedBadges, ...combinedNewBadges];
         updatedUser.coins =
-          (updatedUser.coins || 0) + newBadgesToUnlock.length * BADGE_EARNED_COINS;
+          (updatedUser.coins || 0) + combinedNewBadges.length * BADGE_EARNED_COINS;
         updatedUser.coinTransactions = appendCoinTransactions(
           updatedUser.coinTransactions,
           badgeTransactions
